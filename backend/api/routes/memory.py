@@ -1,0 +1,321 @@
+"""
+Memory management API routes.
+"""
+
+from typing import List, Optional, Dict, Any
+from uuid import UUID
+from fastapi import APIRouter, HTTPException, Depends, Query
+from pydantic import BaseModel, Field
+
+from memory.service import memory_service
+
+router = APIRouter(prefix="/memory", tags=["memory"])
+
+
+class MemoryEntryCreate(BaseModel):
+    content: str = Field(..., description="Memory content")
+    memory_type: str = Field(default="general", description="Type of memory")
+    metadata: Optional[Dict[str, Any]] = Field(default=None, description="Additional metadata")
+    collection_id: Optional[UUID] = Field(default=None, description="Collection ID")
+    agent_id: Optional[UUID] = Field(default=None, description="Agent ID")
+    session_id: Optional[str] = Field(default=None, description="Session ID")
+    importance_score: float = Field(default=0.5, ge=0.0, le=1.0, description="Importance score")
+    tags: Optional[List[str]] = Field(default=None, description="Tags")
+
+
+class MemoryEntryUpdate(BaseModel):
+    content: Optional[str] = Field(default=None, description="Memory content")
+    metadata: Optional[Dict[str, Any]] = Field(default=None, description="Additional metadata")
+    importance_score: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Importance score")
+    tags: Optional[List[str]] = Field(default=None, description="Tags")
+
+
+class MemoryCollectionCreate(BaseModel):
+    name: str = Field(..., description="Collection name")
+    description: Optional[str] = Field(default=None, description="Collection description")
+    metadata: Optional[Dict[str, Any]] = Field(default=None, description="Additional metadata")
+    agent_id: Optional[UUID] = Field(default=None, description="Agent ID")
+
+
+class MemorySearchRequest(BaseModel):
+    query: Optional[str] = Field(default=None, description="Search query")
+    memory_type: Optional[str] = Field(default=None, description="Memory type filter")
+    agent_id: Optional[UUID] = Field(default=None, description="Agent ID filter")
+    session_id: Optional[str] = Field(default=None, description="Session ID filter")
+    collection_id: Optional[UUID] = Field(default=None, description="Collection ID filter")
+    tags: Optional[List[str]] = Field(default=None, description="Tag filters")
+    limit: int = Field(default=50, ge=1, le=100, description="Maximum results")
+    offset: int = Field(default=0, ge=0, description="Result offset")
+    min_importance: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Minimum importance score")
+
+
+class MemoryEntryResponse(BaseModel):
+    id: UUID
+    content: str
+    memory_type: str
+    metadata: Dict[str, Any]
+    collection_id: Optional[UUID]
+    agent_id: Optional[UUID]
+    session_id: Optional[str]
+    importance_score: float
+    tags: List[str]
+    created_at: str
+    updated_at: str
+
+
+class MemoryCollectionResponse(BaseModel):
+    id: UUID
+    name: str
+    description: Optional[str]
+    metadata: Dict[str, Any]
+    agent_id: Optional[UUID]
+    created_at: str
+    updated_at: str
+
+
+@router.post("/entries", response_model=MemoryEntryResponse)
+async def create_memory_entry(entry: MemoryEntryCreate):
+    """Create a new memory entry."""
+    try:
+        memory_entry = await memory_service.create_memory_entry(
+            content=entry.content,
+            memory_type=entry.memory_type,
+            metadata=entry.metadata,
+            collection_id=entry.collection_id,
+            agent_id=entry.agent_id,
+            session_id=entry.session_id,
+            importance_score=entry.importance_score,
+            tags=entry.tags
+        )
+        
+        return MemoryEntryResponse(
+            id=memory_entry.id,
+            content=memory_entry.content,
+            memory_type=memory_entry.memory_type,
+            metadata=memory_entry.metadata,
+            collection_id=memory_entry.collection_id,
+            agent_id=memory_entry.agent_id,
+            session_id=memory_entry.session_id,
+            importance_score=memory_entry.importance_score,
+            tags=memory_entry.tags,
+            created_at=memory_entry.created_at.isoformat(),
+            updated_at=memory_entry.updated_at.isoformat()
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to create memory entry: {str(e)}")
+
+
+@router.get("/entries/{entry_id}", response_model=MemoryEntryResponse)
+async def get_memory_entry(entry_id: UUID):
+    """Retrieve a memory entry by ID."""
+    try:
+        memory_entry = await memory_service.get_memory_entry(entry_id)
+        if not memory_entry:
+            raise HTTPException(status_code=404, detail="Memory entry not found")
+        
+        return MemoryEntryResponse(
+            id=memory_entry.id,
+            content=memory_entry.content,
+            memory_type=memory_entry.memory_type,
+            metadata=memory_entry.metadata,
+            collection_id=memory_entry.collection_id,
+            agent_id=memory_entry.agent_id,
+            session_id=memory_entry.session_id,
+            importance_score=memory_entry.importance_score,
+            tags=memory_entry.tags,
+            created_at=memory_entry.created_at.isoformat(),
+            updated_at=memory_entry.updated_at.isoformat()
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve memory entry: {str(e)}")
+
+
+@router.put("/entries/{entry_id}", response_model=MemoryEntryResponse)
+async def update_memory_entry(entry_id: UUID, entry: MemoryEntryUpdate):
+    """Update a memory entry."""
+    try:
+        memory_entry = await memory_service.update_memory_entry(
+            memory_id=entry_id,
+            content=entry.content,
+            metadata=entry.metadata,
+            importance_score=entry.importance_score,
+            tags=entry.tags
+        )
+        
+        if not memory_entry:
+            raise HTTPException(status_code=404, detail="Memory entry not found")
+        
+        return MemoryEntryResponse(
+            id=memory_entry.id,
+            content=memory_entry.content,
+            memory_type=memory_entry.memory_type,
+            metadata=memory_entry.metadata,
+            collection_id=memory_entry.collection_id,
+            agent_id=memory_entry.agent_id,
+            session_id=memory_entry.session_id,
+            importance_score=memory_entry.importance_score,
+            tags=memory_entry.tags,
+            created_at=memory_entry.created_at.isoformat(),
+            updated_at=memory_entry.updated_at.isoformat()
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to update memory entry: {str(e)}")
+
+
+@router.delete("/entries/{entry_id}", response_model=dict)
+async def delete_memory_entry(entry_id: UUID):
+    """Delete a memory entry."""
+    try:
+        success = await memory_service.delete_memory_entry(entry_id)
+        if not success:
+            raise HTTPException(status_code=404, detail="Memory entry not found")
+        
+        return {"id": str(entry_id), "status": "deleted"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to delete memory entry: {str(e)}")
+
+
+@router.post("/search", response_model=dict)
+async def search_memories(search: MemorySearchRequest):
+    """Search for memory entries."""
+    try:
+        memories = await memory_service.search_memories(
+            query=search.query,
+            memory_type=search.memory_type,
+            agent_id=search.agent_id,
+            session_id=search.session_id,
+            collection_id=search.collection_id,
+            tags=search.tags,
+            limit=search.limit,
+            offset=search.offset,
+            min_importance=search.min_importance
+        )
+        
+        results = []
+        for memory in memories:
+            results.append({
+                "id": str(memory.id),
+                "content": memory.content,
+                "memory_type": memory.memory_type,
+                "metadata": memory.metadata,
+                "collection_id": str(memory.collection_id) if memory.collection_id else None,
+                "agent_id": str(memory.agent_id) if memory.agent_id else None,
+                "session_id": memory.session_id,
+                "importance_score": memory.importance_score,
+                "tags": memory.tags,
+                "created_at": memory.created_at.isoformat(),
+                "updated_at": memory.updated_at.isoformat()
+            })
+        
+        return {
+            "query": search.query,
+            "results": results,
+            "total": len(results),
+            "limit": search.limit,
+            "offset": search.offset
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to search memories: {str(e)}")
+
+
+@router.post("/collections", response_model=MemoryCollectionResponse)
+async def create_memory_collection(collection: MemoryCollectionCreate):
+    """Create a new memory collection."""
+    try:
+        memory_collection = await memory_service.create_memory_collection(
+            name=collection.name,
+            description=collection.description,
+            metadata=collection.metadata,
+            agent_id=collection.agent_id
+        )
+        
+        return MemoryCollectionResponse(
+            id=memory_collection.id,
+            name=memory_collection.name,
+            description=memory_collection.description,
+            metadata=memory_collection.metadata,
+            agent_id=memory_collection.agent_id,
+            created_at=memory_collection.created_at.isoformat(),
+            updated_at=memory_collection.updated_at.isoformat()
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to create memory collection: {str(e)}")
+
+
+@router.get("/collections/{collection_id}", response_model=MemoryCollectionResponse)
+async def get_memory_collection(collection_id: UUID):
+    """Retrieve a memory collection by ID."""
+    try:
+        collection = await memory_service.get_memory_collection(collection_id)
+        if not collection:
+            raise HTTPException(status_code=404, detail="Memory collection not found")
+        
+        return MemoryCollectionResponse(
+            id=collection.id,
+            name=collection.name,
+            description=collection.description,
+            metadata=collection.metadata,
+            agent_id=collection.agent_id,
+            created_at=collection.created_at.isoformat(),
+            updated_at=collection.updated_at.isoformat()
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve memory collection: {str(e)}")
+
+
+@router.get("/similar", response_model=dict)
+async def find_similar_memories(
+    content: str = Query(..., description="Content to find similar memories for"),
+    limit: int = Query(default=10, ge=1, le=50, description="Maximum results"),
+    threshold: float = Query(default=0.7, ge=0.0, le=1.0, description="Similarity threshold")
+):
+    """Find memories similar to the given content."""
+    try:
+        similar_memories = await memory_service.get_memories_by_similarity(
+            content=content,
+            limit=limit,
+            threshold=threshold
+        )
+        
+        results = []
+        for memory in similar_memories:
+            results.append({
+                "id": str(memory.id),
+                "content": memory.content,
+                "memory_type": memory.memory_type,
+                "metadata": memory.metadata,
+                "collection_id": str(memory.collection_id) if memory.collection_id else None,
+                "agent_id": str(memory.agent_id) if memory.agent_id else None,
+                "session_id": memory.session_id,
+                "importance_score": memory.importance_score,
+                "tags": memory.tags,
+                "created_at": memory.created_at.isoformat(),
+                "updated_at": memory.updated_at.isoformat()
+            })
+        
+        return {
+            "content": content,
+            "similar_memories": results,
+            "total": len(results),
+            "threshold": threshold
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to find similar memories: {str(e)}")
+
+
+@router.get("/stats", response_model=dict)
+async def get_memory_stats():
+    """Get memory system statistics."""
+    try:
+        stats = await memory_service.get_memory_stats()
+        return stats
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve memory stats: {str(e)}")

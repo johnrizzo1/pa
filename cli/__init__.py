@@ -1,0 +1,3 @@
+"""
+AI Assistant CLI Package
+"""

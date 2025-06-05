@@ -1,0 +1,38 @@
+{
+  "workflow_id": "demo_workflow",
+  "description": "Sample workflow demonstrating agent and MCP integration",
+  "steps": [
+    {
+      "type": "agent_task",
+      "task_type": "data_processing",
+      "payload": {
+        "data": "sample data for processing",
+        "operation": "analyze"
+      },
+      "priority": "normal",
+      "required_capabilities": ["data_processing"]
+    },
+    {
+      "type": "mcp_tool",
+      "tool_id": "sample_tool",
+      "arguments": {
+        "input": "processed data",
+        "format": "json"
+      }
+    },
+    {
+      "type": "mcp_resource",
+      "uri": "config://demo/settings"
+    },
+    {
+      "type": "agent_task",
+      "task_type": "report_generation",
+      "payload": {
+        "template": "summary",
+        "data_source": "workflow_results"
+      },
+      "priority": "high",
+      "required_capabilities": ["reporting"]
+    }
+  ]
+}

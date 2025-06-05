@@ -1,0 +1,80 @@
+[project]
+name = "ai-assistant"
+version = "0.1.0"
+description = "Advanced AI Assistant with agent coordination and MCP integration"
+authors = [
+    {name = "AI Assistant Team"}
+]
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    # Core Framework
+    "fastapi==0.104.1",
+    "uvicorn[standard]==0.24.0",
+    "pydantic==2.5.0",
+    "pydantic-settings==2.1.0",
+    
+    # Database
+    "sqlalchemy==2.0.23",
+    "asyncpg==0.29.0",
+    "redis==5.0.1",
+    
+    # Task Queue
+    "celery==5.3.4",
+    
+    # Vector Database and Embeddings (temporarily disabled due to build issues)
+    # "chromadb==0.4.18",
+    # "sentence-transformers==2.2.2",
+    
+    # Communication
+    "grpcio==1.60.0",
+    "grpcio-tools==1.60.0",
+    "pika==1.3.2",
+    
+    # CLI
+    "typer==0.9.0",
+    "rich==13.7.0",
+    
+    # Utilities
+    "python-multipart==0.0.6",
+    "python-jose[cryptography]==3.3.0",
+    "structlog==23.2.0",
+    "httpx==0.25.2",
+]
+
+[project.scripts]
+ai-assistant = "cli.main:cli_main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest==7.4.3",
+    "pytest-asyncio==0.21.1",
+    "black==23.11.0",
+    "flake8==6.1.0",
+    "mypy==1.7.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+[tool.hatch.build.targets.wheel]
+packages = ["backend"]
+
+[tool.uv]
+dev-dependencies = [
+    "pytest>=7.4.3",
+    "pytest-asyncio>=0.21.1",
+    "black>=23.11.0",
+    "flake8>=6.1.0",
+    "mypy>=1.7.1",
+]
+
+[tool.black]
+line-length = 88
+target-version = ['py312']
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
