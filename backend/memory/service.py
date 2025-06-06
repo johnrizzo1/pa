@@ -15,8 +15,16 @@ from sqlalchemy import select, and_, or_, desc
 from sqlalchemy.orm import selectinload
 
 from backend.memory.models import MemoryEntry, MemoryCollection
+from backend.memory.vector_service import vector_search_service
 from backend.core.database import AsyncSessionLocal
 from backend.core.cache import cache_service
+
+# Import agents models to ensure they are registered with SQLAlchemy
+try:
+    from backend.agents.models import Agent, AgentSession
+except ImportError:
+    # Agents models not available, continue without them
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +56,7 @@ class MemoryService:
                     id=uuid4(),
                     content=content,
                     memory_type=memory_type,
-                    metadata=metadata or {},
+                    meta_data=metadata or {},
                     collection_id=collection_id,
                     agent_id=agent_id,
                     session_id=session_id,
@@ -64,6 +72,24 @@ class MemoryService:
                 
                 # Add to cache
                 await self._cache_memory_entry(memory_entry)
+                
+                # Add to vector database for semantic search
+                metadata = {
+                    "memory_type": memory_type,
+                    "importance_score": importance_score,
+                    "tags": ",".join(tags) if tags else ""  # Convert list to comma-separated string
+                }
+                # Only add non-None values to metadata
+                if agent_id:
+                    metadata["agent_id"] = str(agent_id)
+                if session_id:
+                    metadata["session_id"] = session_id
+                
+                await vector_search_service.add_memory_embedding(
+                    memory_id=str(memory_entry.id),
+                    content=content,
+                    metadata=metadata
+                )
                 
                 self.logger.info(f"Created memory entry: {memory_entry.id}")
                 return memory_entry
@@ -139,12 +165,7 @@ class MemoryService:
                 
                 # Text search (simple contains for now, can be enhanced with full-text search)
                 if query:
-                    conditions.append(
-                        or_(
-                            MemoryEntry.content.ilike(f"%{query}%"),
-                            MemoryEntry.metadata.astext.ilike(f"%{query}%")
-                        )
-                    )
+                    conditions.append(MemoryEntry.content.ilike(f"%{query}%"))
                 
                 # Tag search
                 if tags:
@@ -210,6 +231,25 @@ class MemoryService:
                 # Update cache
                 await self._cache_memory_entry(memory_entry)
                 
+                # Update vector database if content changed
+                if content is not None:
+                    metadata = {
+                        "memory_type": memory_entry.memory_type,
+                        "importance_score": memory_entry.importance_score,
+                        "tags": ",".join(memory_entry.tags) if memory_entry.tags else ""  # Convert list to comma-separated string
+                    }
+                    # Only add non-None values to metadata
+                    if memory_entry.agent_id:
+                        metadata["agent_id"] = str(memory_entry.agent_id)
+                    if memory_entry.session_id:
+                        metadata["session_id"] = memory_entry.session_id
+                    
+                    await vector_search_service.update_memory_embedding(
+                        memory_id=str(memory_id),
+                        content=content,
+                        metadata=metadata
+                    )
+                
                 self.logger.info(f"Updated memory entry: {memory_id}")
                 return memory_entry
                 
@@ -234,6 +274,9 @@ class MemoryService:
                 
                 # Remove from cache
                 await self._remove_memory_from_cache(memory_id)
+                
+                # Remove from vector database
+                await vector_search_service.remove_memory_embedding(str(memory_id))
                 
                 self.logger.info(f"Deleted memory entry: {memory_id}")
                 return True
@@ -292,17 +335,67 @@ class MemoryService:
         self,
         content: str,
         limit: int = 10,
-        threshold: float = 0.7
+        threshold: float = 0.7,
+        agent_id: Optional[UUID] = None,
+        memory_type: Optional[str] = None
     ) -> List[MemoryEntry]:
         """
-        Get memories similar to the given content.
-        For now, this uses simple text matching. Will be enhanced with vector similarity later.
+        Get memories similar to the given content using vector similarity search.
+        Falls back to keyword-based search if vector search is unavailable.
         """
         try:
-            # Simple keyword-based similarity for now
+            # Try vector-based similarity search first
+            filter_metadata = {}
+            if agent_id:
+                filter_metadata["agent_id"] = str(agent_id)
+            if memory_type:
+                filter_metadata["memory_type"] = memory_type
+            
+            similar_results = await vector_search_service.search_similar_memories(
+                query=content,
+                limit=limit,
+                threshold=threshold,
+                filter_metadata=filter_metadata if filter_metadata else None
+            )
+            
+            if similar_results:
+                # Get full memory entries for the similar results
+                # similar_results is a list of tuples: (memory_id_str, similarity_score, metadata)
+                memory_ids = [UUID(memory_id) for memory_id, _, _ in similar_results]
+                memories = []
+                
+                async with AsyncSessionLocal() as session:
+                    for memory_id in memory_ids:
+                        result = await session.execute(
+                            select(MemoryEntry)
+                            .options(selectinload(MemoryEntry.collection))
+                            .where(MemoryEntry.id == memory_id)
+                        )
+                        memory = result.scalar_one_or_none()
+                        if memory:
+                            # Set similarity score for display
+                            similarity_score = next(
+                                (score for mid, score, _ in similar_results if mid == str(memory_id)),
+                                0.0
+                            )
+                            memory.similarity_score = similarity_score
+                            memories.append(memory)
+                
+                self.logger.info(f"Found {len(memories)} similar memories using vector search")
+                return memories
+            
+            # Fall back to keyword-based similarity if vector search fails or returns no results
+            self.logger.info("Falling back to keyword-based similarity search")
             keywords = content.lower().split()
             
-            memories = await self.search_memories(limit=limit * 2)  # Get more to filter
+            # Build search conditions
+            search_kwargs = {"limit": limit * 2}
+            if agent_id:
+                search_kwargs["agent_id"] = agent_id
+            if memory_type:
+                search_kwargs["memory_type"] = memory_type
+                
+            memories = await self.search_memories(**search_kwargs)
             
             # Score memories based on keyword overlap
             scored_memories = []
@@ -312,11 +405,15 @@ class MemoryService:
                 if overlap > 0:
                     similarity = overlap / max(len(keywords), len(memory_words))
                     if similarity >= threshold:
+                        memory.similarity_score = similarity
                         scored_memories.append((memory, similarity))
             
             # Sort by similarity and return top results
             scored_memories.sort(key=lambda x: x[1], reverse=True)
-            return [memory for memory, _ in scored_memories[:limit]]
+            result_memories = [memory for memory, _ in scored_memories[:limit]]
+            
+            self.logger.info(f"Found {len(result_memories)} similar memories using keyword search")
+            return result_memories
             
         except Exception as e:
             self.logger.error(f"Error finding similar memories: {e}")
@@ -377,37 +474,115 @@ class MemoryService:
         try:
             async with AsyncSessionLocal() as session:
                 # Count total memories
+                from sqlalchemy import func
                 total_result = await session.execute(
-                    select(MemoryEntry.id).count()
+                    select(func.count(MemoryEntry.id))
                 )
                 total_memories = total_result.scalar()
                 
                 # Count by type
                 type_result = await session.execute(
-                    select(MemoryEntry.memory_type, MemoryEntry.id.count())
+                    select(MemoryEntry.memory_type, func.count(MemoryEntry.id))
                     .group_by(MemoryEntry.memory_type)
                 )
                 memory_types = dict(type_result.all())
                 
                 # Count collections
                 collection_result = await session.execute(
-                    select(MemoryCollection.id).count()
+                    select(func.count(MemoryCollection.id))
                 )
                 total_collections = collection_result.scalar()
                 
                 # Get cache stats
                 cache_stats = await cache_service.get_stats()
                 
+                # Get vector search stats
+                vector_stats = await vector_search_service.get_memory_embedding_stats()
+                
                 return {
                     "total_memories": total_memories,
                     "total_collections": total_collections,
                     "memory_types": memory_types,
-                    "cache_stats": cache_stats
+                    "cache_stats": cache_stats,
+                    "vector_search": vector_stats
                 }
                 
         except Exception as e:
             self.logger.error(f"Error getting memory stats: {e}")
             raise
+    
+    async def semantic_search(
+        self,
+        query: str,
+        limit: int = 10,
+        threshold: float = 0.7,
+        agent_id: Optional[UUID] = None,
+        memory_type: Optional[str] = None,
+        session_id: Optional[str] = None
+    ) -> List[MemoryEntry]:
+        """
+        Perform semantic search using vector similarity.
+        This is an alias for get_memories_by_similarity with additional filtering options.
+        """
+        return await self.get_memories_by_similarity(
+            content=query,
+            limit=limit,
+            threshold=threshold,
+            agent_id=agent_id,
+            memory_type=memory_type
+        )
+    
+    async def rebuild_vector_index(self) -> Dict[str, Any]:
+        """
+        Rebuild the vector index for all memories.
+        Useful for maintenance or after vector service updates.
+        """
+        try:
+            async with AsyncSessionLocal() as session:
+                # Get all memories
+                result = await session.execute(
+                    select(MemoryEntry).options(selectinload(MemoryEntry.collection))
+                )
+                memories = result.scalars().all()
+                
+                if not memories:
+                    return {"status": "success", "processed": 0, "message": "No memories to index"}
+                
+                # Prepare data for batch processing
+                memory_data = []
+                for memory in memories:
+                    metadata = {
+                        "memory_type": memory.memory_type,
+                        "importance_score": memory.importance_score,
+                        "tags": ",".join(memory.tags) if memory.tags else ""  # Convert list to comma-separated string
+                    }
+                    # Only add non-None values to metadata
+                    if memory.agent_id:
+                        metadata["agent_id"] = str(memory.agent_id)
+                    if memory.session_id:
+                        metadata["session_id"] = memory.session_id
+                    
+                    memory_data.append((str(memory.id), memory.content, metadata))
+                
+                # Add embeddings in batch
+                processed = await vector_search_service.batch_add_embeddings(memory_data)
+                
+                self.logger.info(f"Rebuilt vector index for {processed}/{len(memories)} memories")
+                
+                return {
+                    "status": "success",
+                    "total_memories": len(memories),
+                    "processed": processed,
+                    "message": f"Successfully indexed {processed} out of {len(memories)} memories"
+                }
+                
+        except Exception as e:
+            self.logger.error(f"Error rebuilding vector index: {e}")
+            return {
+                "status": "error",
+                "error": str(e),
+                "message": "Failed to rebuild vector index"
+            }
 
 
 # Global memory service instance

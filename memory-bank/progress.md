@@ -66,7 +66,7 @@ Advanced AI Assistant with agent coordination, MCP integration, and multiple int
 - **Performance**: In-memory cache fallback ensures reliability
 
 #### System Status:
-- ✅ **API Server**: Running on http://127.0.0.2:8080
+- ✅ **API Server**: Running on http://127.0.0.1:8080
 - ✅ **Redis Cache**: Connected and operational
 - ✅ **Memory Operations**: All CRUD operations working
 - ✅ **Search**: Basic keyword-based similarity search functional
@@ -192,7 +192,7 @@ Ready to proceed to **Week 7-8: MCP Integration**
 - **Protocol Compliance**: Full MCP specification adherence
 
 #### System Status:
-- ✅ **MCP API Server**: Running on http://127.0.0.2:8082
+- ✅ **MCP API Server**: Running on http://127.0.0.1:8082
 - ✅ **Server Management**: 2 registered servers ready for connection
 - ✅ **Tool Execution**: Dynamic tool discovery and execution
 - ✅ **Resource Access**: URI-based resource management
@@ -519,18 +519,18 @@ Ready to proceed to **Week 13-14: Advanced Features**
 ### Test Results
 ```bash
 # API Root
-curl http://127.0.0.2:8080
+curl http://127.0.0.1:8080
 {"message":"AI Assistant API with Memory System","version":"0.1.0","status":"running","features":["memory_system","caching","search"]}
 
 # System Status
-curl http://127.0.0.2:8080/api/v1/status
+curl http://127.0.0.1:8080/api/v1/status
 {"status":"healthy","timestamp":"2025-06-05T12:48:48.360851","service":"ai-assistant","version":"0.1.0","cache":{"redis_available":true,"memory_cache_size":0,"memory_cache_max_size":1000,"redis_used_memory":"1011.73K","redis_connected_clients":1,"redis_total_commands_processed":11},"features":{"memory_system":true,"caching":true,"vector_search":false,"embeddings":false}}
 
 # Cache Test
-curl -X POST "http://127.0.0.2:8080/api/v1/cache/test?key=test_memory&value=Hello%20World"
+curl -X POST "http://127.0.0.1:8080/api/v1/cache/test?key=test_memory&value=Hello%20World"
 {"status":"success","key":"test_memory","value":"Hello World","cached":true}
 
-curl http://127.0.0.2:8080/api/v1/cache/test/test_memory
+curl http://127.0.0.1:8080/api/v1/cache/test/test_memory
 {"key":"test_memory","value":"Hello World","found":true}
 ```
 

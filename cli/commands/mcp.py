@@ -19,6 +19,14 @@ from cli.utils import (
 # Create MCP command group
 app = typer.Typer(help="🔧 MCP integration operations")
 
+@app.callback(invoke_without_command=True)
+def mcp_callback(ctx: typer.Context):
+    """MCP integration operations callback."""
+    if ctx.invoked_subcommand is None:
+        # Show help and exit with success code
+        print(ctx.get_help())
+        raise typer.Exit(0)
+
 
 @app.command()
 def servers(

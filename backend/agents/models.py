@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
-from core.database import Base
+from backend.core.database import Base
 
 
 class AgentStatus(str, Enum):
@@ -53,7 +53,7 @@ class Agent(Base):
     # Metadata
     description = Column(Text)
     version = Column(String(50))
-    metadata = Column(JSON, default=dict)
+    meta_data = Column(JSON, default=dict)
     
     # Status tracking
     last_heartbeat = Column(DateTime(timezone=True))
@@ -70,7 +70,7 @@ class Agent(Base):
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
         return {
-            "id": str(self.id),
+            "id": self.id,
             "name": self.name,
             "type": self.agent_type.value if self.agent_type else None,
             "status": self.status.value if self.status else None,
@@ -81,7 +81,7 @@ class Agent(Base):
             "grpc_endpoint": self.grpc_endpoint,
             "description": self.description,
             "version": self.version,
-            "metadata": self.metadata or {},
+            "metadata": self.meta_data or {},
             "last_heartbeat": self.last_heartbeat.isoformat() if self.last_heartbeat else None,
             "last_task_completed": self.last_task_completed.isoformat() if self.last_task_completed else None,
             "error_count": self.error_count,
@@ -113,9 +113,9 @@ class AgentSession(Base):
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
         return {
-            "id": str(self.id),
+            "id": self.id,
             "session_token": self.session_token,
-            "agent_id": str(self.agent_id),
+            "agent_id": self.agent_id,
             "started_at": self.started_at.isoformat() if self.started_at else None,
             "ended_at": self.ended_at.isoformat() if self.ended_at else None,
             "is_active": self.is_active,

@@ -20,6 +20,14 @@ from cli.utils import (
 # Create memory command group
 app = typer.Typer(help="💾 Memory system operations")
 
+@app.callback(invoke_without_command=True)
+def memory_callback(ctx: typer.Context):
+    """Memory system operations callback."""
+    if ctx.invoked_subcommand is None:
+        # Show help and exit with success code
+        print(ctx.get_help())
+        raise typer.Exit(0)
+
 
 @app.command()
 def create(
@@ -244,10 +252,12 @@ def similar(
     ctx: typer.Context,
     content: str = typer.Argument(..., help="Content to find similar memories for"),
     limit: int = typer.Option(10, "--limit", "-l", help="Maximum results"),
-    threshold: float = typer.Option(0.7, "--threshold", "-t", help="Similarity threshold")
+    threshold: float = typer.Option(0.7, "--threshold", "-t", help="Similarity threshold"),
+    agent_id: Optional[str] = typer.Option(None, "--agent-id", help="Agent ID filter"),
+    memory_type: Optional[str] = typer.Option(None, "--type", help="Memory type filter")
 ):
     """
-    🔗 Find similar memories
+    🔗 Find similar memories using vector similarity
     """
     config: CLIConfig = ctx.obj["config"]
     
@@ -260,6 +270,11 @@ def similar(
                 "threshold": threshold
             }
             
+            if agent_id:
+                params["agent_id"] = agent_id
+            if memory_type:
+                params["memory_type"] = memory_type
+            
             result = await make_request("GET", url, config, params=params)
             
             # Display results
@@ -268,13 +283,18 @@ def similar(
                 table.add_column("ID", style="cyan", no_wrap=True)
                 table.add_column("Content", style="white")
                 table.add_column("Type", style="green")
+                table.add_column("Similarity", style="magenta")
                 table.add_column("Importance", style="yellow")
                 
                 for memory in result["similar_memories"]:
+                    similarity_score = memory.get("similarity_score", "N/A")
+                    similarity_str = f"{similarity_score:.3f}" if isinstance(similarity_score, float) else str(similarity_score)
+                    
                     table.add_row(
                         memory["id"][:8] + "...",
                         truncate_text(memory["content"], 50),
                         memory["memory_type"],
+                        similarity_str,
                         f"{memory['importance_score']:.2f}"
                     )
                 
@@ -286,6 +306,122 @@ def similar(
             display_error("Failed to find similar memories", str(e))
     
     asyncio.run(find_similar())
+
+
+@app.command()
+def semantic_search(
+    ctx: typer.Context,
+    query: str = typer.Argument(..., help="Semantic search query"),
+    limit: int = typer.Option(10, "--limit", "-l", help="Maximum results"),
+    threshold: float = typer.Option(0.7, "--threshold", "-t", help="Similarity threshold"),
+    agent_id: Optional[str] = typer.Option(None, "--agent-id", help="Agent ID filter"),
+    memory_type: Optional[str] = typer.Option(None, "--type", help="Memory type filter"),
+    session_id: Optional[str] = typer.Option(None, "--session-id", help="Session ID filter")
+):
+    """
+    🧠 Perform semantic search using vector similarity
+    """
+    config: CLIConfig = ctx.obj["config"]
+    
+    async def semantic_search_func():
+        try:
+            data = {
+                "query": query,
+                "limit": limit,
+                "threshold": threshold
+            }
+            
+            if agent_id:
+                data["agent_id"] = agent_id
+            if memory_type:
+                data["memory_type"] = memory_type
+            if session_id:
+                data["session_id"] = session_id
+            
+            url = f"{config.memory_url}/api/v1/memory/semantic-search"
+            result = await make_request("POST", url, config, json=data)
+            
+            # Display results
+            if config.output_format == "table" and result.get("results"):
+                table = Table(title=f"Semantic Search Results ({result['total']} found)")
+                table.add_column("ID", style="cyan", no_wrap=True)
+                table.add_column("Content", style="white")
+                table.add_column("Type", style="green")
+                table.add_column("Similarity", style="magenta")
+                table.add_column("Importance", style="yellow")
+                table.add_column("Created", style="dim")
+                
+                for memory in result["results"]:
+                    similarity_score = memory.get("similarity_score", "N/A")
+                    similarity_str = f"{similarity_score:.3f}" if isinstance(similarity_score, float) else str(similarity_score)
+                    
+                    table.add_row(
+                        memory["id"][:8] + "...",
+                        truncate_text(memory["content"], 40),
+                        memory["memory_type"],
+                        similarity_str,
+                        f"{memory['importance_score']:.2f}",
+                        format_timestamp(memory["created_at"])
+                    )
+                
+                console.print(table)
+                
+                # Show search info
+                filters = result.get("filters", {})
+                filter_info = []
+                if filters.get("agent_id"):
+                    filter_info.append(f"Agent: {filters['agent_id'][:8]}...")
+                if filters.get("memory_type"):
+                    filter_info.append(f"Type: {filters['memory_type']}")
+                if filters.get("session_id"):
+                    filter_info.append(f"Session: {filters['session_id']}")
+                
+                if filter_info:
+                    console.print(f"\n[dim]Filters: {', '.join(filter_info)}[/dim]")
+                    
+            else:
+                format_output(result, config.output_format)
+            
+        except Exception as e:
+            display_error("Failed to perform semantic search", str(e))
+    
+    asyncio.run(semantic_search_func())
+
+
+@app.command()
+def rebuild_index(
+    ctx: typer.Context,
+    confirm: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation")
+):
+    """
+    🔄 Rebuild the vector search index
+    """
+    config: CLIConfig = ctx.obj["config"]
+    
+    if not confirm:
+        confirm = typer.confirm("Are you sure you want to rebuild the vector index? This may take some time.")
+        if not confirm:
+            display_info("Operation cancelled")
+            return
+    
+    async def rebuild_index_func():
+        try:
+            display_info("Rebuilding vector index... This may take a while.")
+            
+            url = f"{config.memory_url}/api/v1/memory/rebuild-index"
+            result = await make_request("POST", url, config)
+            
+            if result.get("status") == "success":
+                display_success(f"Vector index rebuilt successfully: {result.get('message', '')}")
+            else:
+                display_error("Failed to rebuild index", result.get("error", "Unknown error"))
+            
+            format_output(result, config.output_format)
+            
+        except Exception as e:
+            display_error("Failed to rebuild vector index", str(e))
+    
+    asyncio.run(rebuild_index_func())
 
 
 @app.command()

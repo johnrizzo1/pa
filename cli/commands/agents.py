@@ -20,6 +20,14 @@ from cli.utils import (
 # Create agents command group
 app = typer.Typer(help="🤖 Agent system operations")
 
+@app.callback(invoke_without_command=True)
+def agents_callback(ctx: typer.Context):
+    """Agent system operations callback."""
+    if ctx.invoked_subcommand is None:
+        # Show help and exit with success code
+        print(ctx.get_help())
+        raise typer.Exit(0)
+
 
 @app.command()
 def list(

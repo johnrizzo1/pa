@@ -24,9 +24,9 @@ class CLIConfig:
     mcp_port: int = 8082
     
     # System hosts
-    memory_host: str = "127.0.0.2"
-    agents_host: str = "127.0.0.2"
-    mcp_host: str = "127.0.0.2"
+    memory_host: str = "127.0.0.1"
+    agents_host: str = "127.0.0.1"
+    mcp_host: str = "127.0.0.1"
     
     # Output settings
     verbose: bool = False
@@ -44,8 +44,13 @@ class CLIConfig:
     auto_complete: bool = True
     history_size: int = 1000
     
+    # Alternative hosts to try for health checks
+    alternative_hosts: list = None
+    
     def __post_init__(self):
         """Load configuration from file if specified."""
+        if self.alternative_hosts is None:
+            self.alternative_hosts = ["127.0.0.1", "0.0.0.0", "localhost"]
         if self.config_file:
             self.load_from_file(self.config_file)
     

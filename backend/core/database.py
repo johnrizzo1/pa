@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.pool import NullPool
 
-from core.config import settings
+from backend.core.config import settings
 
 logger = structlog.get_logger(__name__)
 
@@ -51,8 +51,8 @@ async def init_db() -> None:
     try:
         async with engine.begin() as conn:
             # Import all models to ensure they are registered
-            from memory.models import MemoryEntry, MemoryCollection
-            from agents.models import Agent, AgentSession
+            from backend.memory.models import MemoryEntry, MemoryCollection
+            from backend.agents.models import Agent, AgentSession
             
             # Create all tables
             await conn.run_sync(Base.metadata.create_all)
@@ -73,8 +73,9 @@ async def close_db() -> None:
 async def check_db_health() -> bool:
     """Check database connectivity."""
     try:
+        from sqlalchemy import text
         async with AsyncSessionLocal() as session:
-            await session.execute("SELECT 1")
+            await session.execute(text("SELECT 1"))
             return True
     except Exception as e:
         logger.error("Database health check failed", error=str(e))

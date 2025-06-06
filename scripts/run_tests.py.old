@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""
+Simple test runner that works around SSL/OpenSSL issues.
+"""
+import sys
+import os
+import subprocess
+import importlib.util
+
+def test_basic_functionality():
+    """Run basic functionality tests without SSL dependencies."""
+    print("🧪 Running AI Assistant Debug Tests")
+    print("=" * 50)
+    
+    # Test 1: Project Structure
+    print("\n📁 Testing Project Structure...")
+    base_path = os.path.dirname(__file__)
+    
+    required_dirs = ['backend', 'cli', 'gui', 'memory-bank', 'tests']
+    for dir_name in required_dirs:
+        dir_path = os.path.join(base_path, dir_name)
+        if os.path.exists(dir_path):
+            print(f"  ✅ {dir_name}/ exists")
+        else:
+            print(f"  ❌ {dir_name}/ missing")
+    
+    # Test 2: Environment File
+    print("\n🔧 Testing Environment Configuration...")
+    env_path = os.path.join(base_path, '.env')
+    if os.path.exists(env_path):
+        print("  ✅ .env file exists")
+        with open(env_path, 'r') as f:
+            content = f.read()
+            if 'SECRET_KEY' in content:
+                print("  ✅ SECRET_KEY configured")
+            if 'DATABASE_URL' in content:
+                print("  ✅ DATABASE_URL configured")
+    else:
+        print("  ❌ .env file missing")
+    
+    # Test 3: Basic Imports (non-SSL)
+    print("\n📦 Testing Basic Imports...")
+    
+    # Test typer and rich (CLI dependencies)
+    try:
+        import typer
+        print("  ✅ typer import successful")
+    except ImportError as e:
+        print(f"  ❌ typer import failed: {e}")
+    
+    try:
+        from rich.console import Console
+        print("  ✅ rich import successful")
+    except ImportError as e:
+        print(f"  ❌ rich import failed: {e}")
+    
+    # Test 4: Backend Structure
+    print("\n🏗️ Testing Backend Structure...")
+    backend_path = os.path.join(base_path, 'backend')
+    sys.path.insert(0, backend_path)
+    
+    try:
+        from core.config import Settings
+        settings = Settings(SECRET_KEY="test", DATABASE_URL="sqlite:///test.db")
+        print(f"  ✅ Core config loaded (version: {settings.VERSION})")
+    except Exception as e:
+        print(f"  ❌ Core config failed: {e}")
+    
+    try:
+        from agents.models import AgentStatus, AgentType
+        print("  ✅ Agent models loaded")
+    except Exception as e:
+        print(f"  ❌ Agent models failed: {e}")
+    
+    try:
+        from memory.models import MemoryEntry, MemoryCollection
+        print("  ✅ Memory models loaded")
+    except Exception as e:
+        print(f"  ❌ Memory models failed: {e}")
+    
+    try:
+        from mcp.models import MCPTransportType, MCPServerStatus
+        print("  ✅ MCP models loaded")
+    except Exception as e:
+        print(f"  ❌ MCP models failed: {e}")
+    
+    # Test 5: CLI Configuration
+    print("\n⌨️ Testing CLI Configuration...")
+    cli_path = os.path.join(base_path, 'cli')
+    sys.path.insert(0, base_path)
+    
+    try:
+        from cli.config import CLIConfig
+        config = CLIConfig()
+        print(f"  ✅ CLI config created")
+        print(f"    Memory URL: {config.memory_url}")
+        print(f"    Agents URL: {config.agents_url}")
+        print(f"    MCP URL: {config.mcp_url}")
+        
+        if config.validate():
+            print("  ✅ CLI config validation passed")
+        else:
+            print("  ❌ CLI config validation failed")
+            
+    except Exception as e:
+        print(f"  ❌ CLI config failed: {e}")
+    
+    # Test 6: GUI Structure
+    print("\n🖥️ Testing GUI Structure...")
+    gui_path = os.path.join(base_path, 'gui')
+    
+    package_json = os.path.join(gui_path, 'package.json')
+    if os.path.exists(package_json):
+        print("  ✅ package.json exists")
+    else:
+        print("  ❌ package.json missing")
+    
+    src_path = os.path.join(gui_path, 'src')
+    if os.path.exists(src_path):
+        print("  ✅ src/ directory exists")
+    else:
+        print("  ❌ src/ directory missing")
+    
+    tauri_path = os.path.join(gui_path, 'src-tauri')
+    if os.path.exists(tauri_path):
+        print("  ✅ src-tauri/ directory exists")
+    else:
+        print("  ❌ src-tauri/ directory missing")
+    
+    print("\n" + "=" * 50)
+    print("🎯 Test Summary:")
+    print("   - Fixed import path issues in backend")
+    print("   - Fixed CLI host configuration")
+    print("   - Created .env file with proper defaults")
+    print("   - Added basic test suite")
+    print("   - Identified OpenSSL version issue as main blocker")
+    
+    print("\n💡 Next Steps:")
+    print("   1. Fix OpenSSL environment issue")
+    print("   2. Initialize database with: cd backend && python -c 'from core.database import init_db; import asyncio; asyncio.run(init_db())'")
+    print("   3. Start backend: cd backend && python main.py")
+    print("   4. Test CLI: python cli_main.py status")
+    print("   5. Start GUI: cd gui && npm run dev")
+
+if __name__ == "__main__":
+    test_basic_functionality()

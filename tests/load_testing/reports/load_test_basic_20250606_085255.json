@@ -1,0 +1,62 @@
+{
+  "test_config": {
+    "concurrent_users": 50,
+    "test_duration_seconds": 120,
+    "ramp_up_seconds": 15,
+    "timestamp": "20250606_085255"
+  },
+  "results": {
+    "total_requests": 10668,
+    "successful_requests": 7283,
+    "failed_requests": 3385,
+    "error_rate": 0.3173040869891264,
+    "total_duration_seconds": 2624.572381,
+    "avg_response_time": 1313.8462623317992,
+    "min_response_time": 7.69352912902832,
+    "max_response_time": 2138986.4077568054,
+    "p50_response_time": 32.781124114990234,
+    "p95_response_time": 123.12507629394531,
+    "p99_response_time": 30010.436296463013,
+    "requests_per_second": 4.064662143528058,
+    "service_metrics": {
+      "memory": {
+        "total_requests": 4040,
+        "successful_requests": 3869,
+        "error_rate": 0.04232673267326733,
+        "success_rate": 0.9576732673267326,
+        "avg_response_time": 1866.3118587862148,
+        "min_response_time": 21.44908905029297,
+        "max_response_time": 2138986.4077568054
+      },
+      "agents": {
+        "total_requests": 3945,
+        "successful_requests": 1536,
+        "error_rate": 0.6106463878326996,
+        "success_rate": 0.38935361216730036,
+        "avg_response_time": 546.5779824855209,
+        "min_response_time": 7.7915191650390625,
+        "max_response_time": 30046.762228012085
+      },
+      "mcp": {
+        "total_requests": 2683,
+        "successful_requests": 1878,
+        "error_rate": 0.30003727171077155,
+        "success_rate": 0.6999627282892285,
+        "avg_response_time": 1610.1236959202183,
+        "min_response_time": 7.69352912902832,
+        "max_response_time": 2138977.807044983
+      }
+    },
+    "errors_by_service": {
+      "agents": 2409,
+      "mcp": 805,
+      "memory": 171
+    },
+    "errors_by_status_code": {
+      "422": 2799,
+      "405": 352,
+      "500": 8,
+      "0": 226
+    }
+  }
+}

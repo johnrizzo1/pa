@@ -13,37 +13,35 @@ dependencies = [
     "uvicorn[standard]==0.24.0",
     "pydantic==2.5.0",
     "pydantic-settings==2.1.0",
-    
     # Database
     "sqlalchemy==2.0.23",
     "asyncpg==0.29.0",
     "redis==5.0.1",
-    
     # Task Queue
     "celery==5.3.4",
-    
-    # Vector Database and Embeddings (temporarily disabled due to build issues)
-    # "chromadb==0.4.18",
-    # "sentence-transformers==2.2.2",
-    
+    # Vector Database and Embeddings
+    "chromadb==0.4.18",
+    "sentence-transformers==2.2.2",
+    "numpy<2.0",
     # Communication
     "grpcio==1.60.0",
     "grpcio-tools==1.60.0",
     "pika==1.3.2",
-    
     # CLI
-    "typer==0.9.0",
-    "rich==13.7.0",
-    
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "click>=8.1.0",
     # Utilities
     "python-multipart==0.0.6",
     "python-jose[cryptography]==3.3.0",
     "structlog==23.2.0",
     "httpx==0.25.2",
+    "aiosqlite>=0.21.0",
+    "huggingface-hub<0.20",
 ]
 
 [project.scripts]
-ai-assistant = "cli.main:cli_main"
+pa = "cli.main:cli_main"
 
 [project.optional-dependencies]
 dev = [
@@ -58,7 +56,7 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
-packages = ["backend"]
+packages = ["backend", "cli"]
 
 [tool.uv]
 dev-dependencies = [

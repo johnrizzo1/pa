@@ -65,30 +65,72 @@ async def make_request(
 
 
 async def check_system_health(config: CLIConfig) -> Dict[str, Dict[str, Any]]:
-    """Check health of all backend systems."""
+    """Check health of all backend systems with robust endpoint discovery."""
     systems = {
-        "memory": {"url": f"{config.memory_url}/api/v1/health", "port": config.memory_port},
-        "agents": {"url": f"{config.agents_url}/api/v1/health", "port": config.agents_port},
-        "mcp": {"url": f"{config.mcp_url}/api/v1/health", "port": config.mcp_port}
+        "memory": {"port": config.memory_port, "host_attr": "memory_host"},
+        "agents": {"port": config.agents_port, "host_attr": "agents_host"},
+        "mcp": {"port": config.mcp_port, "host_attr": "mcp_host"}
     }
     
     results = {}
     
     for system_name, system_info in systems.items():
-        try:
-            data = await make_request("GET", system_info["url"], config)
-            results[system_name] = {
-                "healthy": True,
-                "status": "healthy",
-                "port": system_info["port"],
-                "data": data
-            }
-        except Exception as e:
+        port = system_info["port"]
+        primary_host = getattr(config, system_info["host_attr"])
+        
+        # Define endpoint patterns to try
+        endpoint_patterns = [
+            "/api/v1/health",
+            "/health",
+            "/api/v1/status",
+            "/"
+        ]
+        
+        # Define hosts to try
+        hosts_to_try = [primary_host] + [h for h in config.alternative_hosts if h != primary_host]
+        
+        found_healthy = False
+        attempted_endpoints = []
+        
+        for host in hosts_to_try:
+            if found_healthy:
+                break
+                
+            for endpoint in endpoint_patterns:
+                url = f"http://{host}:{port}{endpoint}"
+                
+                try:
+                    if config.verbose:
+                        console.print(f"[dim]Checking {system_name}: {url}[/dim]")
+                    
+                    data = await make_request("GET", url, config)
+                    
+                    # Validate response contains health information
+                    if isinstance(data, dict) and ("status" in data or "healthy" in data):
+                        results[system_name] = {
+                            "healthy": True,
+                            "status": "healthy",
+                            "port": port,
+                            "data": data,
+                            "actual_endpoint": url,
+                            "discovered_host": host
+                        }
+                        found_healthy = True
+                        attempted_endpoints.append(f"✓ {url}")
+                        break
+                    else:
+                        attempted_endpoints.append(f"? {url} (invalid response)")
+                        
+                except Exception as e:
+                    attempted_endpoints.append(f"✗ {url} ({str(e)[:50]})")
+        
+        if not found_healthy:
             results[system_name] = {
                 "healthy": False,
                 "status": "unhealthy",
-                "port": system_info["port"],
-                "error": str(e)
+                "port": port,
+                "error": f"No healthy endpoint found for {system_name}",
+                "attempted_endpoints": attempted_endpoints
             }
     
     return results

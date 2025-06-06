@@ -3,13 +3,16 @@ Agent management endpoints.
 """
 from typing import List, Dict, Any, Optional
 from uuid import UUID
+from datetime import datetime
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.database import get_db
+from backend.core.config import settings
 from backend.agents.service import agent_service, AgentTask, TaskPriority
 from backend.agents.models import AgentType, AgentStatus
 
@@ -411,4 +414,233 @@ async def cleanup_stale_agents(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to cleanup stale agents"
+        )
+
+
+class MemoryQueryRequest(BaseModel):
+    """Memory query request model."""
+    memory_type: Optional[str] = None
+    session_id: Optional[str] = None
+    tags: Optional[List[str]] = None
+    limit: int = 50
+    offset: int = 0
+    min_importance: Optional[float] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+
+
+@router.get("/{agent_id}/memories")
+async def get_agent_memories(
+    agent_id: UUID,
+    memory_type: Optional[str] = Query(None, description="Filter by memory type"),
+    session_id: Optional[str] = Query(None, description="Filter by session ID"),
+    tags: Optional[str] = Query(None, description="Comma-separated tags to filter by"),
+    limit: int = Query(50, ge=1, le=100, description="Maximum number of results"),
+    offset: int = Query(0, ge=0, description="Offset for pagination"),
+    min_importance: Optional[float] = Query(None, ge=0.0, le=1.0, description="Minimum importance score"),
+    start_date: Optional[str] = Query(None, description="Start date filter (ISO format)"),
+    end_date: Optional[str] = Query(None, description="End date filter (ISO format)"),
+    db: AsyncSession = Depends(get_db)
+) -> Dict[str, Any]:
+    """Get memories associated with a specific agent by querying the memory service."""
+    try:
+        # Verify agent exists
+        agent = await agent_service.get_agent(agent_id)
+        if not agent:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Agent {agent_id} not found"
+            )
+        
+        # Prepare query parameters for memory service
+        params = {
+            "agent_id": str(agent_id),
+            "limit": limit,
+            "offset": offset
+        }
+        
+        if memory_type:
+            params["memory_type"] = memory_type
+        if session_id:
+            params["session_id"] = session_id
+        if min_importance is not None:
+            params["min_importance"] = min_importance
+        if start_date:
+            params["start_date"] = start_date
+        if end_date:
+            params["end_date"] = end_date
+        if tags:
+            params["tags"] = tags.split(",")
+        
+        # Query memory service (assuming it's running on port 8080)
+        memory_service_url = f"http://localhost:8080/api/v1/memory/search"
+        
+        timeout = httpx.Timeout(30.0, connect=5.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            try:
+                response = await client.post(
+                    memory_service_url,
+                    json=params,
+                    headers={"Content-Type": "application/json"}
+                )
+                response.raise_for_status()
+                memory_data = response.json()
+                
+                logger.info(
+                    "Successfully queried memory service",
+                    agent_id=str(agent_id),
+                    results_count=memory_data.get("total", 0)
+                )
+                
+                return {
+                    "agent_id": str(agent_id),
+                    "agent_name": agent.name,
+                    "memories": memory_data.get("results", []),
+                    "total": memory_data.get("total", 0),
+                    "limit": limit,
+                    "offset": offset,
+                    "filters": {
+                        "memory_type": memory_type,
+                        "session_id": session_id,
+                        "tags": tags.split(",") if tags else None,
+                        "min_importance": min_importance,
+                        "start_date": start_date,
+                        "end_date": end_date
+                    }
+                }
+                
+            except httpx.TimeoutException:
+                logger.error("Timeout querying memory service", agent_id=str(agent_id))
+                raise HTTPException(
+                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                    detail="Memory service request timed out"
+                )
+            except httpx.ConnectError:
+                logger.error("Failed to connect to memory service", agent_id=str(agent_id))
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Memory service is unavailable"
+                )
+            except httpx.HTTPStatusError as e:
+                logger.error(
+                    "Memory service returned error",
+                    agent_id=str(agent_id),
+                    status_code=e.response.status_code,
+                    error=str(e)
+                )
+                if e.response.status_code == 404:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="No memories found for this agent"
+                    )
+                else:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=f"Memory service error: {e.response.status_code}"
+                    )
+                    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error querying agent memories", agent_id=str(agent_id), error=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to query agent memories"
+        )
+
+
+@router.post("/{agent_id}/memories/search")
+async def search_agent_memories(
+    agent_id: UUID,
+    query_request: MemoryQueryRequest,
+    db: AsyncSession = Depends(get_db)
+) -> Dict[str, Any]:
+    """Search memories for a specific agent with advanced filtering."""
+    try:
+        # Verify agent exists
+        agent = await agent_service.get_agent(agent_id)
+        if not agent:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Agent {agent_id} not found"
+            )
+        
+        # Prepare search payload
+        search_payload = {
+            "agent_id": str(agent_id),
+            "memory_type": query_request.memory_type,
+            "session_id": query_request.session_id,
+            "tags": query_request.tags,
+            "limit": query_request.limit,
+            "offset": query_request.offset,
+            "min_importance": query_request.min_importance
+        }
+        
+        # Add date filters if provided
+        if query_request.start_date:
+            search_payload["start_date"] = query_request.start_date
+        if query_request.end_date:
+            search_payload["end_date"] = query_request.end_date
+        
+        # Query memory service
+        memory_service_url = f"http://localhost:8080/api/v1/memory/search"
+        
+        timeout = httpx.Timeout(30.0, connect=5.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            try:
+                response = await client.post(
+                    memory_service_url,
+                    json=search_payload,
+                    headers={"Content-Type": "application/json"}
+                )
+                response.raise_for_status()
+                memory_data = response.json()
+                
+                logger.info(
+                    "Successfully searched agent memories",
+                    agent_id=str(agent_id),
+                    results_count=memory_data.get("total", 0)
+                )
+                
+                return {
+                    "agent_id": str(agent_id),
+                    "agent_name": agent.name,
+                    "search_results": memory_data.get("results", []),
+                    "total": memory_data.get("total", 0),
+                    "limit": query_request.limit,
+                    "offset": query_request.offset,
+                    "search_criteria": search_payload
+                }
+                
+            except httpx.TimeoutException:
+                logger.error("Timeout searching agent memories", agent_id=str(agent_id))
+                raise HTTPException(
+                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                    detail="Memory service search request timed out"
+                )
+            except httpx.ConnectError:
+                logger.error("Failed to connect to memory service for search", agent_id=str(agent_id))
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Memory service is unavailable"
+                )
+            except httpx.HTTPStatusError as e:
+                logger.error(
+                    "Memory service search returned error",
+                    agent_id=str(agent_id),
+                    status_code=e.response.status_code,
+                    error=str(e)
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"Memory service search error: {e.response.status_code}"
+                )
+                    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error searching agent memories", agent_id=str(agent_id), error=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to search agent memories"
         )

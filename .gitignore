@@ -12,3 +12,7 @@ devenv.local.nix
 __pycache__
 
 .env
+.venv
+.pytest_cache
+
+*.db

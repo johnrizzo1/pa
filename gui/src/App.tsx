@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
+import LoadTestingDashboard from "./components/LoadTestingDashboard";
 
 // Types for our API responses
 interface SystemStatus {
@@ -26,7 +27,7 @@ interface Agent {
 }
 
 function App() {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'memory' | 'agents' | 'mcp'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'memory' | 'agents' | 'mcp' | 'load-testing'>('dashboard');
   const [systemStatus, setSystemStatus] = useState<Record<string, SystemStatus>>({});
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -35,9 +36,9 @@ function App() {
 
   // Backend API URLs
   const API_URLS = {
-    memory: 'http://127.0.0.2:8080',
-    agents: 'http://127.0.0.2:8081', 
-    mcp: 'http://127.0.0.2:8082'
+    memory: 'http://127.0.0.1:8080',
+    agents: 'http://127.0.0.1:8081', 
+    mcp: 'http://127.0.0.1:8082'
   };
 
   // Check system health
@@ -134,13 +135,13 @@ function App() {
       <header className="app-header">
         <h1>🤖 AI Assistant</h1>
         <nav className="nav-tabs">
-          {(['dashboard', 'memory', 'agents', 'mcp'] as const).map(tab => (
+          {(['dashboard', 'memory', 'agents', 'mcp', 'load-testing'] as const).map(tab => (
             <button
               key={tab}
               className={`nav-tab ${activeTab === tab ? 'active' : ''}`}
               onClick={() => setActiveTab(tab)}
             >
-              {tab.charAt(0).toUpperCase() + tab.slice(1)}
+              {tab === 'load-testing' ? 'Load Testing' : tab.charAt(0).toUpperCase() + tab.slice(1)}
             </button>
           ))}
         </nav>
@@ -236,6 +237,10 @@ function App() {
             <h2>MCP Integration</h2>
             <p>Model Context Protocol tools and resources will be displayed here.</p>
           </div>
+        )}
+
+        {activeTab === 'load-testing' && (
+          <LoadTestingDashboard />
         )}
       </main>
 

@@ -126,9 +126,9 @@ class MemoryAPIHandler(BaseHTTPRequestHandler):
 
 def run_server():
     """Run the memory API server"""
-    server_address = ('127.0.0.2', 8080)
+    server_address = ('127.0.0.1', 8080)
     httpd = HTTPServer(server_address, MemoryAPIHandler)
-    print(f"Memory API Server running on http://127.0.0.2:8080")
+    print(f"Memory API Server running on http://127.0.0.1:8080")
     print("Available endpoints:")
     print("  GET  /api/v1/health")
     print("  GET  /api/v1/memory/entries")

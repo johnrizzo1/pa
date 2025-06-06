@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 
-from memory.service import memory_service
+from backend.memory.service import memory_service
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -47,6 +47,15 @@ class MemorySearchRequest(BaseModel):
     limit: int = Field(default=50, ge=1, le=100, description="Maximum results")
     offset: int = Field(default=0, ge=0, description="Result offset")
     min_importance: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Minimum importance score")
+
+
+class SemanticSearchRequest(BaseModel):
+    query: str = Field(..., description="Semantic search query")
+    limit: int = Field(default=10, ge=1, le=50, description="Maximum results")
+    threshold: float = Field(default=0.7, ge=0.0, le=1.0, description="Similarity threshold")
+    agent_id: Optional[UUID] = Field(default=None, description="Agent ID filter")
+    memory_type: Optional[str] = Field(default=None, description="Memory type filter")
+    session_id: Optional[str] = Field(default=None, description="Session ID filter")
 
 
 class MemoryEntryResponse(BaseModel):
@@ -92,12 +101,12 @@ async def create_memory_entry(entry: MemoryEntryCreate):
             id=memory_entry.id,
             content=memory_entry.content,
             memory_type=memory_entry.memory_type,
-            metadata=memory_entry.metadata,
+            metadata=memory_entry.meta_data or {},
             collection_id=memory_entry.collection_id,
             agent_id=memory_entry.agent_id,
             session_id=memory_entry.session_id,
             importance_score=memory_entry.importance_score,
-            tags=memory_entry.tags,
+            tags=memory_entry.tags or [],
             created_at=memory_entry.created_at.isoformat(),
             updated_at=memory_entry.updated_at.isoformat()
         )
@@ -117,12 +126,12 @@ async def get_memory_entry(entry_id: UUID):
             id=memory_entry.id,
             content=memory_entry.content,
             memory_type=memory_entry.memory_type,
-            metadata=memory_entry.metadata,
+            metadata=memory_entry.meta_data or {},
             collection_id=memory_entry.collection_id,
             agent_id=memory_entry.agent_id,
             session_id=memory_entry.session_id,
             importance_score=memory_entry.importance_score,
-            tags=memory_entry.tags,
+            tags=memory_entry.tags or [],
             created_at=memory_entry.created_at.isoformat(),
             updated_at=memory_entry.updated_at.isoformat()
         )
@@ -151,12 +160,12 @@ async def update_memory_entry(entry_id: UUID, entry: MemoryEntryUpdate):
             id=memory_entry.id,
             content=memory_entry.content,
             memory_type=memory_entry.memory_type,
-            metadata=memory_entry.metadata,
+            metadata=memory_entry.meta_data or {},
             collection_id=memory_entry.collection_id,
             agent_id=memory_entry.agent_id,
             session_id=memory_entry.session_id,
             importance_score=memory_entry.importance_score,
-            tags=memory_entry.tags,
+            tags=memory_entry.tags or [],
             created_at=memory_entry.created_at.isoformat(),
             updated_at=memory_entry.updated_at.isoformat()
         )
@@ -203,12 +212,12 @@ async def search_memories(search: MemorySearchRequest):
                 "id": str(memory.id),
                 "content": memory.content,
                 "memory_type": memory.memory_type,
-                "metadata": memory.metadata,
+                "metadata": memory.meta_data or {},
                 "collection_id": str(memory.collection_id) if memory.collection_id else None,
                 "agent_id": str(memory.agent_id) if memory.agent_id else None,
                 "session_id": memory.session_id,
                 "importance_score": memory.importance_score,
-                "tags": memory.tags,
+                "tags": memory.tags or [],
                 "created_at": memory.created_at.isoformat(),
                 "updated_at": memory.updated_at.isoformat()
             })
@@ -239,7 +248,7 @@ async def create_memory_collection(collection: MemoryCollectionCreate):
             id=memory_collection.id,
             name=memory_collection.name,
             description=memory_collection.description,
-            metadata=memory_collection.metadata,
+            metadata=memory_collection.meta_data or {},
             agent_id=memory_collection.agent_id,
             created_at=memory_collection.created_at.isoformat(),
             updated_at=memory_collection.updated_at.isoformat()
@@ -260,7 +269,7 @@ async def get_memory_collection(collection_id: UUID):
             id=collection.id,
             name=collection.name,
             description=collection.description,
-            metadata=collection.metadata,
+            metadata=collection.meta_data or {},
             agent_id=collection.agent_id,
             created_at=collection.created_at.isoformat(),
             updated_at=collection.updated_at.isoformat()
@@ -275,47 +284,113 @@ async def get_memory_collection(collection_id: UUID):
 async def find_similar_memories(
     content: str = Query(..., description="Content to find similar memories for"),
     limit: int = Query(default=10, ge=1, le=50, description="Maximum results"),
-    threshold: float = Query(default=0.7, ge=0.0, le=1.0, description="Similarity threshold")
+    threshold: float = Query(default=0.7, ge=0.0, le=1.0, description="Similarity threshold"),
+    agent_id: Optional[UUID] = Query(default=None, description="Agent ID filter"),
+    memory_type: Optional[str] = Query(default=None, description="Memory type filter")
 ):
-    """Find memories similar to the given content."""
+    """Find memories similar to the given content using vector similarity."""
     try:
         similar_memories = await memory_service.get_memories_by_similarity(
             content=content,
             limit=limit,
-            threshold=threshold
+            threshold=threshold,
+            agent_id=agent_id,
+            memory_type=memory_type
         )
         
         results = []
         for memory in similar_memories:
-            results.append({
+            result = {
                 "id": str(memory.id),
                 "content": memory.content,
                 "memory_type": memory.memory_type,
-                "metadata": memory.metadata,
+                "metadata": memory.meta_data or {},
                 "collection_id": str(memory.collection_id) if memory.collection_id else None,
                 "agent_id": str(memory.agent_id) if memory.agent_id else None,
                 "session_id": memory.session_id,
                 "importance_score": memory.importance_score,
-                "tags": memory.tags,
+                "tags": memory.tags or [],
                 "created_at": memory.created_at.isoformat(),
                 "updated_at": memory.updated_at.isoformat()
-            })
+            }
+            
+            # Add similarity score if available
+            if hasattr(memory, 'similarity_score') and memory.similarity_score is not None:
+                result["similarity_score"] = memory.similarity_score
+                
+            results.append(result)
         
         return {
             "content": content,
             "similar_memories": results,
             "total": len(results),
-            "threshold": threshold
+            "threshold": threshold,
+            "filters": {
+                "agent_id": str(agent_id) if agent_id else None,
+                "memory_type": memory_type
+            }
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to find similar memories: {str(e)}")
 
 
-@router.get("/stats", response_model=dict)
-async def get_memory_stats():
-    """Get memory system statistics."""
+@router.post("/semantic-search", response_model=dict)
+async def semantic_search(search: SemanticSearchRequest):
+    """Perform semantic search using vector similarity."""
     try:
-        stats = await memory_service.get_memory_stats()
-        return stats
+        memories = await memory_service.semantic_search(
+            query=search.query,
+            limit=search.limit,
+            threshold=search.threshold,
+            agent_id=search.agent_id,
+            memory_type=search.memory_type,
+            session_id=search.session_id
+        )
+        
+        results = []
+        for memory in memories:
+            result = {
+                "id": str(memory.id),
+                "content": memory.content,
+                "memory_type": memory.memory_type,
+                "metadata": memory.meta_data or {},
+                "collection_id": str(memory.collection_id) if memory.collection_id else None,
+                "agent_id": str(memory.agent_id) if memory.agent_id else None,
+                "session_id": memory.session_id,
+                "importance_score": memory.importance_score,
+                "tags": memory.tags or [],
+                "created_at": memory.created_at.isoformat(),
+                "updated_at": memory.updated_at.isoformat()
+            }
+            
+            # Add similarity score if available
+            if hasattr(memory, 'similarity_score') and memory.similarity_score is not None:
+                result["similarity_score"] = memory.similarity_score
+                
+            results.append(result)
+        
+        return {
+            "query": search.query,
+            "results": results,
+            "total": len(results),
+            "threshold": search.threshold,
+            "search_type": "semantic",
+            "filters": {
+                "agent_id": str(search.agent_id) if search.agent_id else None,
+                "memory_type": search.memory_type,
+                "session_id": search.session_id
+            }
+        }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to retrieve memory stats: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to perform semantic search: {str(e)}")
+
+
+@router.post("/rebuild-index", response_model=dict)
+async def rebuild_vector_index():
+    """Rebuild the vector search index for all memories."""
+    try:
+        result = await memory_service.rebuild_vector_index()
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to rebuild vector index: {str(e)}")
+

@@ -11,9 +11,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from core.config import settings
-from core.cache import cache_service
-from api.routes import health, memory
+from backend.core.config import settings
+from backend.core.cache import cache_service
+from backend.api.routes import health, memory
 
 
 # Configure structured logging

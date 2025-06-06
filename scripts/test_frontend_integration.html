@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Load Testing Dashboard - Integration Test</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+        }
+        
+        h1 {
+            color: #2d3748;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .test-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            background: #f7fafc;
+        }
+        
+        .test-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #2d3748;
+            margin-bottom: 15px;
+        }
+        
+        .status {
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-weight: 500;
+            display: inline-block;
+            margin-bottom: 10px;
+        }
+        
+        .status.success {
+            background: #c6f6d5;
+            color: #22543d;
+        }
+        
+        .status.error {
+            background: #fed7d7;
+            color: #742a2a;
+        }
+        
+        .status.loading {
+            background: #bee3f8;
+            color: #2a4365;
+        }
+        
+        .data-display {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            border-left: 4px solid #4299e1;
+            margin-top: 10px;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 14px;
+            overflow-x: auto;
+        }
+        
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+        
+        .metric-card {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+            text-align: center;
+        }
+        
+        .metric-value {
+            font-size: 24px;
+            font-weight: 700;
+            color: #2d3748;
+        }
+        
+        .metric-label {
+            font-size: 12px;
+            color: #718096;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .test-runs-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        
+        .test-run-item {
+            background: white;
+            padding: 12px;
+            margin-bottom: 8px;
+            border-radius: 6px;
+            border-left: 4px solid #48bb78;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .test-run-name {
+            font-weight: 600;
+            color: #2d3748;
+        }
+        
+        .test-run-stats {
+            font-size: 12px;
+            color: #718096;
+        }
+        
+        button {
+            background: #4299e1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        
+        button:hover {
+            background: #3182ce;
+        }
+        
+        button:disabled {
+            background: #a0aec0;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 Load Testing Dashboard - Integration Test</h1>
+        
+        <div class="test-section">
+            <div class="test-title">API Connection Test</div>
+            <button onclick="testApiConnection()">Test API Connection</button>
+            <div id="api-status" class="status loading">Testing...</div>
+            <div id="api-data" class="data-display" style="display: none;"></div>
+        </div>
+        
+        <div class="test-section">
+            <div class="test-title">Summary Statistics</div>
+            <button onclick="loadSummaryStats()">Load Summary Stats</button>
+            <div id="summary-status" class="status loading">Ready to load...</div>
+            <div id="summary-metrics" class="metrics-grid"></div>
+        </div>
+        
+        <div class="test-section">
+            <div class="test-title">Test Runs</div>
+            <button onclick="loadTestRuns()">Load Test Runs</button>
+            <div id="runs-status" class="status loading">Ready to load...</div>
+            <div id="runs-list" class="test-runs-list"></div>
+        </div>
+        
+        <div class="test-section">
+            <div class="test-title">Performance Trends</div>
+            <button onclick="loadPerformanceTrends()">Load Performance Trends</button>
+            <div id="trends-status" class="status loading">Ready to load...</div>
+            <div id="trends-data" class="data-display" style="display: none;"></div>
+        </div>
+        
+        <div class="test-section">
+            <div class="test-title">Frontend Compatibility Test</div>
+            <button onclick="runFullTest()">Run Full Integration Test</button>
+            <div id="full-test-status" class="status loading">Ready to test...</div>
+            <div id="full-test-results"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = 'http://127.0.0.1:8080/api/v1/load-testing';
+        
+        function updateStatus(elementId, status, message) {
+            const element = document.getElementById(elementId);
+            element.className = `status ${status}`;
+            element.textContent = message;
+        }
+        
+        function displayData(elementId, data) {
+            const element = document.getElementById(elementId);
+            element.style.display = 'block';
+            element.textContent = JSON.stringify(data, null, 2);
+        }
+        
+        async function testApiConnection() {
+            updateStatus('api-status', 'loading', 'Testing API connection...');
+            
+            try {
+                const response = await fetch(`${API_BASE_URL}/stats/summary`);
+                if (response.ok) {
+                    const data = await response.json();
+                    updateStatus('api-status', 'success', '✅ API Connection Successful');
+                    displayData('api-data', {
+                        status: 'Connected',
+                        endpoint: `${API_BASE_URL}/stats/summary`,
+                        response_code: response.status,
+                        data_preview: {
+                            total_tests: data.total_tests,
+                            successful_tests: data.successful_tests,
+                            avg_success_rate: data.avg_success_rate
+                        }
+                    });
+                } else {
+                    updateStatus('api-status', 'error', `❌ API Error: ${response.status}`);
+                }
+            } catch (error) {
+                updateStatus('api-status', 'error', `❌ Connection Failed: ${error.message}`);
+            }
+        }
+        
+        async function loadSummaryStats() {
+            updateStatus('summary-status', 'loading', 'Loading summary statistics...');
+            
+            try {
+                const response = await fetch(`${API_BASE_URL}/stats/summary`);
+                if (response.ok) {
+                    const data = await response.json();
+                    updateStatus('summary-status', 'success', '✅ Summary stats loaded successfully');
+                    
+                    const metricsContainer = document.getElementById('summary-metrics');
+                    metricsContainer.innerHTML = `
+                        <div class="metric-card">
+                            <div class="metric-value">${data.total_tests}</div>
+                            <div class="metric-label">Total Tests</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value">${data.successful_tests}</div>
+                            <div class="metric-label">Successful Tests</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value">${data.failed_tests}</div>
+                            <div class="metric-label">Failed Tests</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value">${(data.avg_success_rate * 100).toFixed(1)}%</div>
+                            <div class="metric-label">Success Rate</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value">${data.avg_response_time.toFixed(1)}ms</div>
+                            <div class="metric-label">Avg Response Time</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value">${data.avg_throughput.toFixed(1)}</div>
+                            <div class="metric-label">Avg Throughput</div>
+                        </div>
+                    `;
+                } else {
+                    updateStatus('summary-status', 'error', `❌ Failed to load: ${response.status}`);
+                }
+            } catch (error) {
+                updateStatus('summary-status', 'error', `❌ Error: ${error.message}`);
+            }
+        }
+        
+        async function loadTestRuns() {
+            updateStatus('runs-status', 'loading', 'Loading test runs...');
+            
+            try {
+                const response = await fetch(`${API_BASE_URL}/runs?limit=10`);
+                if (response.ok) {
+                    const data = await response.json();
+                    updateStatus('runs-status', 'success', `✅ Loaded ${data.length} test runs`);
+                    
+                    const runsContainer = document.getElementById('runs-list');
+                    runsContainer.innerHTML = data.map(run => `
+                        <div class="test-run-item">
+                            <div>
+                                <div class="test-run-name">${run.name}</div>
+                                <div class="test-run-stats">
+                                    ${run.concurrent_users} users • ${run.duration_seconds}s • ${run.status}
+                                </div>
+                            </div>
+                            <div class="test-run-stats">
+                                ${run.total_requests} requests<br>
+                                ${(run.error_rate * 100).toFixed(1)}% error rate
+                            </div>
+                        </div>
+                    `).join('');
+                } else {
+                    updateStatus('runs-status', 'error', `❌ Failed to load: ${response.status}`);
+                }
+            } catch (error) {
+                updateStatus('runs-status', 'error', `❌ Error: ${error.message}`);
+            }
+        }
+        
+        async function loadPerformanceTrends() {
+            updateStatus('trends-status', 'loading', 'Loading performance trends...');
+            
+            try {
+                const response = await fetch(`${API_BASE_URL}/stats/trends?days=7`);
+                if (response.ok) {
+                    const data = await response.json();
+                    updateStatus('trends-status', 'success', '✅ Performance trends loaded');
+                    displayData('trends-data', data);
+                } else {
+                    updateStatus('trends-status', 'error', `❌ Failed to load: ${response.status}`);
+                }
+            } catch (error) {
+                updateStatus('trends-status', 'error', `❌ Error: ${error.message}`);
+            }
+        }
+        
+        async function runFullTest() {
+            updateStatus('full-test-status', 'loading', 'Running full integration test...');
+            
+            const tests = [
+                { name: 'API Connection', fn: () => fetch(`${API_BASE_URL}/stats/summary`) },
+                { name: 'Summary Stats', fn: () => fetch(`${API_BASE_URL}/stats/summary`) },
+                { name: 'Test Runs List', fn: () => fetch(`${API_BASE_URL}/runs?limit=5`) },
+                { name: 'Performance Trends', fn: () => fetch(`${API_BASE_URL}/stats/trends?days=7`) },
+            ];
+            
+            const results = [];
+            
+            for (const test of tests) {
+                try {
+                    const response = await test.fn();
+                    results.push({
+                        name: test.name,
+                        status: response.ok ? 'success' : 'error',
+                        code: response.status
+                    });
+                } catch (error) {
+                    results.push({
+                        name: test.name,
+                        status: 'error',
+                        error: error.message
+                    });
+                }
+            }
+            
+            const successCount = results.filter(r => r.status === 'success').length;
+            const totalCount = results.length;
+            
+            if (successCount === totalCount) {
+                updateStatus('full-test-status', 'success', `✅ All tests passed (${successCount}/${totalCount})`);
+            } else {
+                updateStatus('full-test-status', 'error', `❌ ${successCount}/${totalCount} tests passed`);
+            }
+            
+            const resultsContainer = document.getElementById('full-test-results');
+            resultsContainer.innerHTML = `
+                <div class="data-display">
+                    <h4>Test Results:</h4>
+                    ${results.map(result => `
+                        <div style="margin-bottom: 8px;">
+                            <strong>${result.name}:</strong> 
+                            <span style="color: ${result.status === 'success' ? '#22543d' : '#742a2a'}">
+                                ${result.status === 'success' ? '✅ PASS' : '❌ FAIL'}
+                            </span>
+                            ${result.code ? ` (${result.code})` : ''}
+                            ${result.error ? ` - ${result.error}` : ''}
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+        
+        // Auto-run API connection test on page load
+        window.addEventListener('load', () => {
+            testApiConnection();
+        });
+    </script>
+</body>
+</html>

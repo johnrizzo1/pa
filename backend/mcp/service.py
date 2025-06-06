@@ -412,8 +412,8 @@ class MCPService:
             if status:
                 executions = [e for e in executions if e.status == status]
             
-            # Sort by start time (newest first)
-            executions.sort(key=lambda e: e.started_at, reverse=True)
+            # Sort by start time (newest first), handle None values
+            executions.sort(key=lambda e: e.started_at or datetime.min, reverse=True)
             
             return executions
             

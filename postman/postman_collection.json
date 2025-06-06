@@ -1,0 +1,84 @@
+{
+  "info": {
+    "name": "Backend API Test Collection",
+    "description": "Postman collection for testing all public API endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Agents API",
+      "item": [
+        {
+          "name": "List Agents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8081/api/v1/agents",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8081",
+              "path": ["api", "v1", "agents"]
+            }
+          }
+        },
+        {
+          "name": "Register Agent",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"test-agent\",\n  \"agent_type\": \"TOOL_EXECUTOR\",\n  \"capabilities\": [\"example-capability\"]\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8081/api/v1/agents",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8081",
+              "path": ["api", "v1", "agents"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Load Testing API",
+      "item": [
+        {
+          "name": "Create Load Test Run",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test Run\",\n  \"description\": \"Basic Load Test\",\n  \"concurrent_users\": 10,\n  \"duration_seconds\": 100\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8083/api/v1/load-testing/runs",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8083",
+              "path": ["api", "v1", "load-testing", "runs"]
+            }
+          }
+        },
+        {
+          "name": "List Load Test Runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8083/api/v1/load-testing/runs?limit=10&offset=0",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8083",
+              "path": ["api", "v1", "load-testing", "runs"],
+              "query": [{"key": "limit", "value": "10"}, {"key": "offset", "value": "0"}]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -125,9 +125,9 @@ The GUI connects to three backend services:
 
 ### Backend URLs
 The GUI is configured to connect to backend services on:
-- Memory System: `http://127.0.0.2:8080`
-- Agent System: `http://127.0.0.2:8081`
-- MCP Integration: `http://127.0.0.2:8082`
+- Memory System: `http://127.0.0.1:8080`
+- Agent System: `http://127.0.0.1:8081`
+- MCP Integration: `http://127.0.0.1:8082`
 
 ### Tauri Configuration
 Key settings in `src-tauri/tauri.conf.json`:

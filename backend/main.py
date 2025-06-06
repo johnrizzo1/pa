@@ -11,9 +11,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from core.config import settings
-from core.database import init_db
-from api.routes import health, agents, memory, tools
+from backend.core.config import settings
+from backend.core.database import init_db
+from backend.api.routes import health, agents, memory, tools, load_testing
 
 
 # Configure structured logging
@@ -105,9 +105,10 @@ async def general_exception_handler(request, exc):
 
 # Include routers
 app.include_router(health.router, prefix="/api/v1", tags=["health"])
-app.include_router(agents.router, prefix="/api/v1/agents", tags=["agents"])
-app.include_router(memory.router, prefix="/api/v1/memory", tags=["memory"])
-app.include_router(tools.router, prefix="/api/v1/tools", tags=["tools"])
+app.include_router(agents.router, prefix="/api/v1", tags=["agents"])
+app.include_router(memory.router, prefix="/api/v1", tags=["memory"])
+app.include_router(tools.router, prefix="/api/v1", tags=["tools"])
+app.include_router(load_testing.router, prefix="/api/v1/load-testing", tags=["load-testing"])
 
 
 @app.get("/")

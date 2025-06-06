@@ -96,9 +96,9 @@ class AgentsAPIHandler(BaseHTTPRequestHandler):
 
 def run_server():
     """Run the agents API server"""
-    server_address = ('127.0.0.2', 8081)
+    server_address = ('127.0.0.1', 8081)
     httpd = HTTPServer(server_address, AgentsAPIHandler)
-    print(f"Agents API Server running on http://127.0.0.2:8081")
+    print(f"Agents API Server running on http://127.0.0.1:8081")
     print("Available endpoints:")
     print("  GET  /api/v1/health")
     print("  GET  /api/v1/agents")

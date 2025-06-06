@@ -26,6 +26,14 @@ from cli.utils import (
 console = Console()
 app = typer.Typer(help="🎯 Interactive mode")
 
+@app.callback(invoke_without_command=True)
+def interactive_callback(ctx: typer.Context):
+    """Interactive mode callback."""
+    if ctx.invoked_subcommand is None:
+        # Show help and exit with success code
+        print(ctx.get_help())
+        raise typer.Exit(0)
+
 
 class InteractiveSession:
     """Interactive CLI session manager."""

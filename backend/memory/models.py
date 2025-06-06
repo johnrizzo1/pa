@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
-from core.database import Base
+from backend.core.database import Base
 
 
 class MemoryCollection(Base):
@@ -20,7 +20,7 @@ class MemoryCollection(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     name = Column(String(255), nullable=False, unique=True)
     description = Column(Text)
-    metadata = Column(JSON, default=dict)
+    meta_data = Column(JSON, default=dict)
     
     # Agent relationship
     agent_id = Column(UUID(as_uuid=True), ForeignKey("agents.id"))
@@ -47,7 +47,7 @@ class MemoryEntry(Base):
     source = Column(String(100))  # user_input, agent_research, etc.
     memory_type = Column(String(100), default="general")  # Type of memory
     tags = Column(JSON, default=list)
-    metadata = Column(JSON, default=dict)
+    meta_data = Column(JSON, default=dict)
     importance_score = Column(Float, default=0.5)  # Importance score for ranking
     
     # Relationships
@@ -66,13 +66,13 @@ class MemoryEntry(Base):
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
         return {
-            "id": str(self.id),
+            "id": self.id,
             "content": self.content,
             "summary": self.summary,
             "source": self.source,
             "tags": self.tags or [],
-            "metadata": self.metadata or {},
-            "collection_id": str(self.collection_id) if self.collection_id else None,
+            "metadata": self.meta_data or {},
+            "collection_id": self.collection_id,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "accessed_at": self.accessed_at.isoformat() if self.accessed_at else None,

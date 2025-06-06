@@ -15,9 +15,9 @@ export const SystemHealth: React.FC<SystemHealthProps> = ({ onStatusUpdate }) =>
   const [isChecking, setIsChecking] = useState(false);
 
   const API_URLS = {
-    memory: 'http://127.0.0.2:8080',
-    agents: 'http://127.0.0.2:8081', 
-    mcp: 'http://127.0.0.2:8082'
+    memory: 'http://127.0.0.1:8080',
+    agents: 'http://127.0.0.1:8081', 
+    mcp: 'http://127.0.0.1:8082'
   };
 
   const checkSystemHealth = async () => {

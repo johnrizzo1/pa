@@ -114,7 +114,7 @@ class AgentService:
                     existing_agent.grpc_endpoint = grpc_endpoint
                     existing_agent.description = description
                     existing_agent.version = version
-                    existing_agent.metadata = metadata or {}
+                    existing_agent.meta_data = metadata or {}
                     existing_agent.status = AgentStatus.ACTIVE
                     existing_agent.last_heartbeat = datetime.utcnow()
                     existing_agent.updated_at = datetime.utcnow()
@@ -141,7 +141,7 @@ class AgentService:
                     grpc_endpoint=grpc_endpoint,
                     description=description,
                     version=version,
-                    metadata=metadata or {},
+                    meta_data=metadata or {},
                     last_heartbeat=datetime.utcnow(),
                     error_count="0",
                     created_at=datetime.utcnow(),
@@ -303,38 +303,45 @@ class AgentService:
         status: Optional[AgentStatus] = None,
         metadata: Optional[Dict[str, Any]] = None
     ) -> bool:
-        """Update agent heartbeat and status."""
+        """Update agent heartbeat and optionally status and metadata."""
         try:
             async with AsyncSessionLocal() as session:
-                result = await session.execute(
-                    select(Agent).where(Agent.id == agent_id)
-                )
-                agent = result.scalar_one_or_none()
-                
+                agent = await session.get(Agent, agent_id)
                 if not agent:
                     return False
                 
-                agent.last_heartbeat = datetime.utcnow()
+                # Prepare update values
+                update_values = {
+                    "last_heartbeat": datetime.utcnow(),
+                    "updated_at": datetime.utcnow()
+                }
                 
-                if status:
-                    agent.status = status
+                if status is not None:
+                    update_values["status"] = status
                 
-                if metadata:
-                    agent.metadata.update(metadata)
+                # Update metadata if provided
+                if metadata is not None:
+                    current_metadata = agent.meta_data or {}
+                    current_metadata.update(metadata)
+                    update_values["meta_data"] = current_metadata
                 
-                agent.updated_at = datetime.utcnow()
+                # Use update query for better reliability
+                await session.execute(
+                    update(Agent)
+                    .where(Agent.id == agent_id)
+                    .values(**update_values)
+                )
                 
                 await session.commit()
-                await session.refresh(agent)
                 
                 # Update cache
-                await self._cache_agent(agent)
+                await self._remove_agent_from_cache(agent_id)
                 
                 return True
                 
         except Exception as e:
-            self.logger.error(f"Error updating agent heartbeat {agent_id}: {e}")
-            raise
+            logger.error(f"Error updating agent heartbeat: {e}")
+            return False
     
     async def create_agent_session(self, agent_id: UUID) -> AgentSession:
         """Create a new agent session."""
@@ -501,29 +508,90 @@ class AgentService:
             self.logger.error(f"Error completing task {task_id}: {e}")
             raise
     
+    async def get_task_status(self, task_id: str) -> Optional[AgentTask]:
+        """Get task status by ID."""
+        return self.task_queue.get(task_id)
+    
+    async def cleanup_stale_agents(self) -> int:
+        """Clean up stale agents that haven't sent heartbeats."""
+        try:
+            cutoff_time = datetime.utcnow() - self.heartbeat_timeout
+            cleaned_count = 0
+            
+            async with AsyncSessionLocal() as session:
+                # Find stale agents
+                result = await session.execute(
+                    select(Agent).where(
+                        and_(
+                            Agent.status.in_([AgentStatus.ACTIVE, AgentStatus.BUSY]),
+                            or_(
+                                Agent.last_heartbeat < cutoff_time,
+                                Agent.last_heartbeat.is_(None)
+                            )
+                        )
+                    )
+                )
+                stale_agents = result.scalars().all()
+                
+                for agent in stale_agents:
+                    # Mark as offline
+                    agent.status = AgentStatus.OFFLINE
+                    agent.updated_at = datetime.utcnow()
+                    
+                    # End active sessions
+                    await session.execute(
+                        update(AgentSession)
+                        .where(and_(
+                            AgentSession.agent_id == agent.id,
+                            AgentSession.is_active == True
+                        ))
+                        .values(
+                            is_active=False,
+                            ended_at=datetime.utcnow()
+                        )
+                    )
+                    
+                    # Remove from cache
+                    await self._remove_agent_from_cache(agent.id)
+                    
+                    cleaned_count += 1
+                
+                await session.commit()
+                
+                if cleaned_count > 0:
+                    self.logger.info(f"Cleaned up {cleaned_count} stale agents")
+                
+                return cleaned_count
+                
+        except Exception as e:
+            self.logger.error(f"Error cleaning up stale agents: {e}")
+            return 0
+
     async def get_agent_stats(self) -> Dict[str, Any]:
         """Get agent system statistics."""
         try:
             async with AsyncSessionLocal() as session:
+                from sqlalchemy import func
+                
                 # Count agents by status
                 status_result = await session.execute(
-                    select(Agent.status, Agent.id.count())
+                    select(Agent.status, func.count(Agent.id))
                     .group_by(Agent.status)
                 )
                 agent_status_counts = dict(status_result.all())
                 
                 # Count agents by type
                 type_result = await session.execute(
-                    select(Agent.agent_type, Agent.id.count())
+                    select(Agent.agent_type, func.count(Agent.id))
                     .group_by(Agent.agent_type)
                 )
                 agent_type_counts = dict(type_result.all())
                 
                 # Count active sessions
                 session_result = await session.execute(
-                    select(AgentSession.id).where(AgentSession.is_active == True).count()
+                    select(func.count(AgentSession.id)).where(AgentSession.is_active == True)
                 )
-                active_sessions = session_result.scalar()
+                active_sessions = session_result.scalar() or 0
                 
                 # Task queue stats
                 task_stats = {
@@ -664,7 +732,7 @@ class AgentService:
             "grpc_endpoint": agent.grpc_endpoint,
             "description": agent.description,
             "version": agent.version,
-            "metadata": agent.metadata or {},
+            "metadata": agent.meta_data or {},
             "last_heartbeat": agent.last_heartbeat.isoformat() if agent.last_heartbeat else None,
             "error_count": agent.error_count,
             "created_at": agent.created_at.isoformat() if agent.created_at else None,
@@ -686,7 +754,7 @@ class AgentService:
         agent.grpc_endpoint = data["grpc_endpoint"]
         agent.description = data["description"]
         agent.version = data["version"]
-        agent.metadata = data["metadata"]
+        agent.meta_data = data["metadata"]
         agent.last_heartbeat = datetime.fromisoformat(data["last_heartbeat"]) if data["last_heartbeat"] else None
         agent.error_count = data["error_count"]
         agent.created_at = datetime.fromisoformat(data["created_at"]) if data["created_at"] else None

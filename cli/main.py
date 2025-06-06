@@ -20,7 +20,7 @@ console = Console()
 
 # Create main Typer app
 app = typer.Typer(
-    name="ai-assistant",
+    name="pa",
     help="AI Assistant CLI - Unified interface for Memory, Agent, and MCP systems",
     no_args_is_help=True
 )
@@ -89,8 +89,8 @@ def status(
                 status_color = "red"
             
             console.print(f"{status_icon} [bold]{system.title()} System[/bold] "
-                         f"([{status_color}]{result['status']}[/{status_color}]) "
-                         f"- Port {result['port']}")
+                            f"([{status_color}]{result['status']}[/{status_color}]) "
+                            f"- Port {result['port']}")
             
             if detailed and result["healthy"]:
                 if "features" in result.get("data", {}):
@@ -114,11 +114,11 @@ def info():
             ("• Agent System (port 8081) - Agent coordination and tasks\n", "yellow"),
             ("• MCP Integration (port 8082) - Tool execution and resources\n", "magenta"),
             ("\nQuick Start:\n", "bold"),
-            ("  ai-assistant status          # Check system health\n", "dim"),
-            ("  ai-assistant memory --help   # Memory commands\n", "dim"),
-            ("  ai-assistant agents --help   # Agent commands\n", "dim"),
-            ("  ai-assistant mcp --help      # MCP commands\n", "dim"),
-            ("  ai-assistant interactive     # Interactive mode\n", "dim"),
+            ("  pa status          # Check system health\n", "dim"),
+            ("  pa memory --help   # Memory commands\n", "dim"),
+            ("  pa agents --help   # Agent commands\n", "dim"),
+            ("  pa mcp --help      # MCP commands\n", "dim"),
+            ("  pa interactive     # Interactive mode\n", "dim"),
         ),
         title="System Information",
         border_style="blue"

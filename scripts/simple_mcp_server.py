@@ -99,9 +99,9 @@ class MCPAPIHandler(BaseHTTPRequestHandler):
 
 def run_server():
     """Run the MCP API server"""
-    server_address = ('127.0.0.2', 8082)
+    server_address = ('127.0.0.1', 8082)
     httpd = HTTPServer(server_address, MCPAPIHandler)
-    print(f"MCP API Server running on http://127.0.0.2:8082")
+    print(f"MCP API Server running on http://127.0.0.1:8082")
     print("Available endpoints:")
     print("  GET  /api/v1/health")
     print("  GET  /api/v1/mcp/tools")
