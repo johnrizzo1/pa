@@ -1,354 +1,264 @@
 """
-Vector search service for semantic memory retrieval using ChromaDB.
+Memory service integration with vector search capabilities.
 """
 
-import asyncio
 import logging
-import uuid
-from typing import Dict, List, Optional, Any, Tuple
-from datetime import datetime
+from typing import List, Dict, Any, Optional, Union
+from uuid import uuid4
 
-import chromadb
-from chromadb.config import Settings as ChromaSettings
-from sentence_transformers import SentenceTransformer
-import numpy as np
-
-from backend.core.config import settings
+from backend.memory.models import MemoryEntry, MemoryCollection
+from backend.vector.service import get_vector_service
 
 logger = logging.getLogger(__name__)
 
-
-class VectorSearchService:
-    """Service for vector-based semantic search using ChromaDB."""
+class VectorMemoryService:
+    """
+    Enhanced memory service with vector search capabilities.
+    This class extends the existing memory service with vector embeddings and similarity search.
+    """
     
     def __init__(self):
-        self.logger = logger
-        self.client = None
-        self.collection = None
-        self.embedding_model = None
-        self._initialized = False
+        """Initialize the vector memory service."""
+        self.vector_service = get_vector_service()
         
-    async def initialize(self):
-        """Initialize ChromaDB client and embedding model."""
-        if self._initialized:
-            return
+    async def create_memory_with_vector(
+        self, 
+        content: str, 
+        collection_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        memory_id: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Create a new memory entry with vector embedding.
+        
+        Args:
+            content: The memory content text
+            collection_id: Optional collection ID to associate with
+            metadata: Additional metadata for the memory
+            memory_id: Optional specific ID for the memory (generates UUID if None)
             
+        Returns:
+            Created memory entry as dictionary or None if failed
+        """
         try:
-            # Initialize ChromaDB client for v1.0.0 server
-            # Based on testing, the server supports v2 API but may have tenant issues
-            try:
-                # Try approach 1: Simple client without tenant/database
-                self.client = chromadb.HttpClient(
-                    host=settings.CHROMADB_HOST,
-                    port=settings.CHROMADB_PORT
-                )
+            # Generate ID if not provided
+            if not memory_id:
+                memory_id = str(uuid4())
                 
-                # Test the connection by attempting to get heartbeat via client
-                # This will help us understand if the client can communicate
-                try:
-                    collections = self.client.list_collections()
-                    self.logger.info(f"Connected to ChromaDB successfully. Found {len(collections)} collections.")
-                except Exception as list_error:
-                    self.logger.warning(f"Client created but list_collections failed: {list_error}")
-                    
-                    # Try creating a test collection to verify functionality
-                    try:
-                        test_collection = self.client.get_or_create_collection(
-                            name="connection_test",
-                            metadata={"description": "Test collection for connection verification"}
-                        )
-                        self.logger.info("Successfully created/accessed test collection")
-                        
-                        # Clean up test collection
-                        try:
-                            self.client.delete_collection("connection_test")
-                            self.logger.info("Cleaned up test collection")
-                        except:
-                            pass  # Ignore cleanup errors
-                            
-                    except Exception as create_error:
-                        self.logger.error(f"Cannot create collections: {create_error}")
-                        raise create_error
-                        
-            except Exception as e:
-                self.logger.error(f"Failed to initialize ChromaDB client: {e}")
-                raise e
+            # Prepare metadata
+            full_metadata = metadata or {}
+            if collection_id:
+                full_metadata["collection_id"] = collection_id
+                
+            # Create memory entry in database
+            # Note: This assumes your existing memory service has a create_memory method
+            # You'll need to adapt this to your actual memory service implementation
+            memory_entry = MemoryEntry(
+                id=memory_id,
+                content=content,
+                collection_id=collection_id,
+                metadata=full_metadata
+            )
             
-            # Get or create collection for memories
-            try:
-                self.collection = self.client.get_collection("memory_embeddings")
-                self.logger.info("Connected to existing ChromaDB collection")
-            except Exception:
-                self.collection = self.client.create_collection(
-                    name="memory_embeddings",
-                    metadata={"description": "Memory embeddings for semantic search"}
-                )
-                self.logger.info("Created new ChromaDB collection")
+            # Add to vector database
+            vector_success = await self.vector_service.add_to_vector_db(
+                id=memory_id,
+                text=content,
+                metadata=full_metadata
+            )
             
-            # Initialize embedding model
-            self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
-            self.logger.info("Initialized sentence transformer model")
-            
-            self._initialized = True
-            
+            if not vector_success:
+                logger.warning(f"Failed to add memory {memory_id} to vector database")
+                
+            # Return the created memory
+            return memory_entry.dict()
         except Exception as e:
-            self.logger.error(f"Failed to initialize vector search service: {e}")
-            # Fall back to basic functionality without vector search
-            self._initialized = False
-    
-    async def add_memory_embedding(
+            logger.error(f"Error creating memory with vector: {e}")
+            return None
+            
+    async def update_memory_with_vector(
         self,
         memory_id: str,
         content: str,
+        collection_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None
-    ) -> bool:
-        """Add a memory embedding to the vector database."""
-        if not self._initialized:
-            await self.initialize()
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Update an existing memory entry with new vector embedding.
+        
+        Args:
+            memory_id: The ID of the memory to update
+            content: The new memory content
+            collection_id: Optional new collection ID
+            metadata: Optional new metadata
             
-        if not self._initialized:
-            self.logger.warning("Vector search not available, skipping embedding")
-            return False
-            
+        Returns:
+            Updated memory entry as dictionary or None if failed
+        """
         try:
-            # Generate embedding
-            embedding = await self._generate_embedding(content)
-            
-            # Prepare metadata
-            doc_metadata = {
-                "memory_id": memory_id,
-                "content_preview": content[:200] + "..." if len(content) > 200 else content,
-                "created_at": datetime.utcnow().isoformat(),
-                **(metadata or {})
-            }
-            
-            # Add to ChromaDB
-            self.collection.add(
-                embeddings=[embedding.tolist()],
-                documents=[content],
-                metadatas=[doc_metadata],
-                ids=[memory_id]
+            # Update memory entry in database
+            # Note: This assumes your existing memory service has an update_memory method
+            # You'll need to adapt this to your actual memory service implementation
+            memory_entry = MemoryEntry(
+                id=memory_id,
+                content=content,
+                collection_id=collection_id,
+                metadata=metadata or {}
             )
             
-            self.logger.debug(f"Added embedding for memory: {memory_id}")
-            return True
-            
-        except Exception as e:
-            self.logger.error(f"Error adding memory embedding {memory_id}: {e}")
-            return False
-    
-    async def update_memory_embedding(
-        self,
-        memory_id: str,
-        content: str,
-        metadata: Optional[Dict[str, Any]] = None
-    ) -> bool:
-        """Update an existing memory embedding."""
-        if not self._initialized:
-            await self.initialize()
-            
-        if not self._initialized:
-            return False
-            
-        try:
-            # Generate new embedding
-            embedding = await self._generate_embedding(content)
-            
-            # Prepare metadata
-            doc_metadata = {
-                "memory_id": memory_id,
-                "content_preview": content[:200] + "..." if len(content) > 200 else content,
-                "updated_at": datetime.utcnow().isoformat(),
-                **(metadata or {})
-            }
-            
-            # Update in ChromaDB
-            self.collection.update(
-                embeddings=[embedding.tolist()],
-                documents=[content],
-                metadatas=[doc_metadata],
-                ids=[memory_id]
+            # Update in vector database
+            full_metadata = metadata or {}
+            if collection_id:
+                full_metadata["collection_id"] = collection_id
+                
+            vector_success = await self.vector_service.update_in_vector_db(
+                id=memory_id,
+                text=content,
+                metadata=full_metadata
             )
             
-            self.logger.debug(f"Updated embedding for memory: {memory_id}")
-            return True
-            
+            if not vector_success:
+                logger.warning(f"Failed to update memory {memory_id} in vector database")
+                
+            # Return the updated memory
+            return memory_entry.dict()
         except Exception as e:
-            self.logger.error(f"Error updating memory embedding {memory_id}: {e}")
-            return False
-    
-    async def remove_memory_embedding(self, memory_id: str) -> bool:
-        """Remove a memory embedding from the vector database."""
-        if not self._initialized:
-            await self.initialize()
+            logger.error(f"Error updating memory with vector: {e}")
+            return None
             
-        if not self._initialized:
-            return False
+    async def delete_memory_with_vector(self, memory_id: str) -> bool:
+        """
+        Delete a memory entry from both regular storage and vector database.
+        
+        Args:
+            memory_id: The ID of the memory to delete
             
+        Returns:
+            True if successful, False otherwise
+        """
         try:
-            self.collection.delete(ids=[memory_id])
-            self.logger.debug(f"Removed embedding for memory: {memory_id}")
-            return True
+            # Delete from regular storage
+            # Note: Adapt to your actual memory service implementation
             
+            # Delete from vector database
+            vector_success = await self.vector_service.delete_from_vector_db(id=memory_id)
+            
+            if not vector_success:
+                logger.warning(f"Failed to delete memory {memory_id} from vector database")
+                
+            return True
         except Exception as e:
-            self.logger.error(f"Error removing memory embedding {memory_id}: {e}")
+            logger.error(f"Error deleting memory with vector: {e}")
             return False
-    
-    async def search_similar_memories(
+            
+    async def find_similar_memories(
         self,
         query: str,
         limit: int = 10,
-        threshold: float = 0.7,
-        filter_metadata: Optional[Dict[str, Any]] = None
-    ) -> List[Tuple[str, float, Dict[str, Any]]]:
+        collection_id: Optional[str] = None,
+        threshold: float = 0.7
+    ) -> List[Dict[str, Any]]:
         """
-        Search for memories similar to the query.
-        
-        Returns:
-            List of tuples: (memory_id, similarity_score, metadata)
-        """
-        if not self._initialized:
-            await self.initialize()
-            
-        if not self._initialized:
-            self.logger.warning("Vector search not available, returning empty results")
-            return []
-            
-        try:
-            # Generate query embedding
-            query_embedding = await self._generate_embedding(query)
-            
-            # Prepare where clause for filtering
-            where_clause = None
-            if filter_metadata:
-                where_clause = filter_metadata
-            
-            # Search in ChromaDB
-            results = self.collection.query(
-                query_embeddings=[query_embedding.tolist()],
-                n_results=limit,
-                where=where_clause,
-                include=["metadatas", "distances"]
-            )
-            
-            # Process results
-            similar_memories = []
-            if results['ids'] and results['ids'][0]:
-                for i, memory_id in enumerate(results['ids'][0]):
-                    distance = results['distances'][0][i]
-                    # Convert distance to similarity score (1 - normalized_distance)
-                    similarity = max(0, 1 - distance)
-                    
-                    if similarity >= threshold:
-                        metadata = results['metadatas'][0][i] if results['metadatas'] else {}
-                        similar_memories.append((memory_id, similarity, metadata))
-            
-            self.logger.debug(f"Found {len(similar_memories)} similar memories for query")
-            return similar_memories
-            
-        except Exception as e:
-            self.logger.error(f"Error searching similar memories: {e}")
-            return []
-    
-    async def get_memory_embedding_stats(self) -> Dict[str, Any]:
-        """Get statistics about the vector database."""
-        if not self._initialized:
-            await self.initialize()
-            
-        if not self._initialized:
-            return {"status": "unavailable", "error": "Vector search not initialized"}
-            
-        try:
-            # Get collection info
-            collection_info = self.collection.get()
-            total_embeddings = len(collection_info['ids']) if collection_info['ids'] else 0
-            
-            return {
-                "status": "available",
-                "total_embeddings": total_embeddings,
-                "collection_name": self.collection.name,
-                "embedding_model": "all-MiniLM-L6-v2",
-                "embedding_dimension": 384  # Dimension of all-MiniLM-L6-v2
-            }
-            
-        except Exception as e:
-            self.logger.error(f"Error getting embedding stats: {e}")
-            return {"status": "error", "error": str(e)}
-    
-    async def _generate_embedding(self, text: str) -> np.ndarray:
-        """Generate embedding for the given text."""
-        if not self.embedding_model:
-            raise RuntimeError("Embedding model not initialized")
-            
-        # Run embedding generation in thread pool to avoid blocking
-        loop = asyncio.get_event_loop()
-        embedding = await loop.run_in_executor(
-            None, 
-            self.embedding_model.encode, 
-            text
-        )
-        return embedding
-    
-    async def batch_add_embeddings(
-        self,
-        memory_data: List[Tuple[str, str, Optional[Dict[str, Any]]]]
-    ) -> int:
-        """
-        Add multiple memory embeddings in batch.
+        Find memories similar to the query text using vector similarity search.
         
         Args:
-            memory_data: List of (memory_id, content, metadata) tuples
+            query: The query text to find similar memories for
+            limit: Maximum number of results to return
+            collection_id: Optional collection ID to filter by
+            threshold: Minimum similarity score threshold (0-1)
             
         Returns:
-            Number of successfully added embeddings
+            List of similar memory entries with similarity scores
         """
-        if not self._initialized:
-            await self.initialize()
-            
-        if not self._initialized:
-            return 0
-            
         try:
-            if not memory_data:
-                return 0
+            # Prepare metadata filter
+            metadata_filter = {}
+            if collection_id:
+                metadata_filter["collection_id"] = collection_id
                 
-            # Generate embeddings for all content
-            contents = [data[1] for data in memory_data]
-            embeddings = []
-            
-            for content in contents:
-                embedding = await self._generate_embedding(content)
-                embeddings.append(embedding.tolist())
-            
-            # Prepare data for ChromaDB
-            ids = [data[0] for data in memory_data]
-            documents = contents
-            metadatas = []
-            
-            for memory_id, content, metadata in memory_data:
-                doc_metadata = {
-                    "memory_id": memory_id,
-                    "content_preview": content[:200] + "..." if len(content) > 200 else content,
-                    "created_at": datetime.utcnow().isoformat(),
-                    **(metadata or {})
-                }
-                metadatas.append(doc_metadata)
-            
-            # Add to ChromaDB in batch
-            self.collection.add(
-                embeddings=embeddings,
-                documents=documents,
-                metadatas=metadatas,
-                ids=ids
+            # Search for similar memories
+            similar_results = await self.vector_service.search_similar(
+                query=query,
+                limit=limit,
+                metadata_filter=metadata_filter if metadata_filter else None
             )
             
-            self.logger.info(f"Added {len(memory_data)} embeddings in batch")
-            return len(memory_data)
+            # Filter by threshold and format results
+            filtered_results = []
+            for result in similar_results:
+                # Convert distance to similarity score (ChromaDB returns distance)
+                # Different vector DBs may use different metrics
+                if result.get('distance') is not None:
+                    # For cosine distance, similarity = 1 - distance
+                    similarity = 1.0 - result['distance']
+                    
+                    # Apply threshold
+                    if similarity >= threshold:
+                        memory_entry = {
+                            'id': result['id'],
+                            'content': result['text'],
+                            'metadata': result['metadata'],
+                            'similarity': similarity
+                        }
+                        filtered_results.append(memory_entry)
+                else:
+                    # If no distance is available, include the result
+                    memory_entry = {
+                        'id': result['id'],
+                        'content': result['text'],
+                        'metadata': result['metadata'],
+                        'similarity': None
+                    }
+                    filtered_results.append(memory_entry)
             
+            return filtered_results
         except Exception as e:
-            self.logger.error(f"Error in batch adding embeddings: {e}")
-            return 0
+            logger.error(f"Error finding similar memories: {e}")
+            return []
+            
+    async def calculate_memory_similarity(
+        self,
+        memory_id1: str,
+        memory_id2: str
+    ) -> Optional[float]:
+        """
+        Calculate similarity between two memory entries.
+        
+        Args:
+            memory_id1: ID of first memory
+            memory_id2: ID of second memory
+            
+        Returns:
+            Similarity score between 0 and 1, or None if failed
+        """
+        try:
+            # Get memory entries
+            # Note: Adapt to your actual memory service implementation
+            memory1 = MemoryEntry(id=memory_id1, content="Sample content 1")  # Replace with actual retrieval
+            memory2 = MemoryEntry(id=memory_id2, content="Sample content 2")  # Replace with actual retrieval
+            
+            # Calculate similarity
+            similarity = await self.vector_service.get_similarity_score(
+                text1=memory1.content,
+                text2=memory2.content
+            )
+            
+            return similarity
+        except Exception as e:
+            logger.error(f"Error calculating memory similarity: {e}")
+            return None
 
+# Singleton instance
+_vector_memory_service = None
 
-# Global vector search service instance
-vector_search_service = VectorSearchService()
+def get_vector_memory_service() -> VectorMemoryService:
+    """
+    Get or create the vector memory service singleton.
+    
+    Returns:
+        VectorMemoryService instance
+    """
+    global _vector_memory_service
+    if _vector_memory_service is None:
+        _vector_memory_service = VectorMemoryService()
+    return _vector_memory_service

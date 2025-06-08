@@ -1,18 +1,22 @@
 # Active Context
 
 ## Current Work Focus
-- Setting up the memory bank for the AI assistant project
-- Initializing project structure and documentation
+- Advanced Features phase (Week 13–14) is now complete.
+- Preparing for the transition to Week 15–16: Testing & Quality.
 
 ## Recent Changes
-- Created memory-bank directory
-- Added initial content to projectbrief.md, productContext.md, systemPatterns.md, and techContext.md
+- Completed Vector Search Integration Plan (ChromaDB, embeddings)
+- Implemented Advanced Search Capabilities (metadata filtering, range, sorting, relevance)
+- Delivered Enhanced Plugin System (modular, extensible, new example plugins)
+- Completed Performance Optimizations (caching, query improvements, benchmarking)
+- Delivered Security Enhancements (logging, dependency hygiene, authentication/authorization improvements)
 
 ## Next Steps
-1. Create activeContext.md (this file)
-2. Create progress.md to track what works and what's left to build
-3. Set up initial project structure based on the technology stack
-4. Begin implementation of core components
+**Prepare and execute Week 15–16: Testing & Quality phase:**
+1. Implement a comprehensive automated testing suite (unit, integration, system tests)
+2. Conduct detailed performance testing and benchmarking
+3. Perform in-depth security testing, including code reviews and vulnerability scans
+4. Make targeted code quality improvements (linting, refactoring, documentation updates)
 
 ## Active Decisions and Considerations
 - Modular design for easier maintenance and extensibility

@@ -7,11 +7,11 @@ import asyncio
 import json
 import logging
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Union
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, desc
+from sqlalchemy import select, and_, or_, desc, func
 from sqlalchemy.orm import selectinload
 
 from backend.memory.models import MemoryEntry, MemoryCollection
@@ -36,6 +36,11 @@ class MemoryService:
         self.logger = logger
         self.cache_ttl = timedelta(hours=1)  # Cache TTL for memory entries
         self.search_cache_ttl = timedelta(minutes=15)  # Cache TTL for search results
+        self.batch_size = 100  # Default batch size for bulk operations
+        self._query_cache = {}  # In-memory cache for frequent queries
+        self._query_cache_ttl = timedelta(minutes=5)  # Short TTL for query cache
+        self._query_cache_last_cleanup = datetime.utcnow()
+        self._query_cache_cleanup_interval = timedelta(minutes=10)
     
     async def create_memory_entry(
         self,
@@ -135,19 +140,76 @@ class MemoryService:
         tags: Optional[List[str]] = None,
         limit: int = 50,
         offset: int = 0,
-        min_importance: Optional[float] = None
-    ) -> List[MemoryEntry]:
-        """Search for memory entries based on various criteria."""
+        min_importance: Optional[float] = None,
+        # Advanced search parameters
+        created_after: Optional[datetime] = None,
+        created_before: Optional[datetime] = None,
+        updated_after: Optional[datetime] = None,
+        updated_before: Optional[datetime] = None,
+        accessed_after: Optional[datetime] = None,
+        accessed_before: Optional[datetime] = None,
+        metadata_filters: Optional[Dict[str, Any]] = None,
+        sort_by: Optional[str] = None,
+        sort_order: str = "desc",
+        include_total: bool = False,
+        use_cache: bool = True
+    ) -> Union[List[MemoryEntry], Dict[str, Any]]:
+        """
+        Search for memory entries based on various criteria with advanced filtering options.
+        
+        Args:
+            query: Optional text to search for in content
+            memory_type: Optional memory type filter
+            agent_id: Optional agent ID filter
+            session_id: Optional session ID filter
+            collection_id: Optional collection ID filter
+            tags: Optional list of tags to filter by
+            limit: Maximum number of results to return
+            offset: Number of results to skip
+            min_importance: Optional minimum importance score
+            created_after: Optional filter for entries created after this datetime
+            created_before: Optional filter for entries created before this datetime
+            updated_after: Optional filter for entries updated after this datetime
+            updated_before: Optional filter for entries updated before this datetime
+            accessed_after: Optional filter for entries accessed after this datetime
+            accessed_before: Optional filter for entries accessed before this datetime
+            metadata_filters: Optional dict of metadata key-value pairs to filter by
+            sort_by: Optional field to sort by (created_at, updated_at, accessed_at, importance_score)
+            sort_order: Sort direction, either "asc" or "desc"
+            include_total: Whether to include total count in response
+            
+        Returns:
+            List of memory entries or dict with results and total count
+        """
         try:
-            async with AsyncSessionLocal() as session:
-                # Build the query
-                query_stmt = select(MemoryEntry).options(
-                    selectinload(MemoryEntry.collection)
+            # Check query cache for frequent identical queries
+            if use_cache:
+                cache_key = self._generate_search_cache_key(
+                    query, memory_type, agent_id, session_id, collection_id,
+                    tags, limit, offset, min_importance, created_after,
+                    created_before, updated_after, updated_before, accessed_after,
+                    accessed_before, metadata_filters, sort_by, sort_order, include_total
                 )
+                
+                cached_result = self._get_from_query_cache(cache_key)
+                if cached_result is not None:
+                    self.logger.debug(f"Query cache hit for search")
+                    return cached_result
+            
+            # Clean up query cache periodically
+            self._cleanup_query_cache_if_needed()
+            
+            async with AsyncSessionLocal() as session:
+                # Build the query with optimized loading strategy
+                query_stmt = select(MemoryEntry)
+                
+                # Only load collections when needed
+                if collection_id is not None:
+                    query_stmt = query_stmt.options(selectinload(MemoryEntry.collection))
                 
                 conditions = []
                 
-                # Add filters
+                # Add basic filters
                 if memory_type:
                     conditions.append(MemoryEntry.memory_type == memory_type)
                 
@@ -165,27 +227,120 @@ class MemoryService:
                 
                 # Text search (simple contains for now, can be enhanced with full-text search)
                 if query:
-                    conditions.append(MemoryEntry.content.ilike(f"%{query}%"))
+                    # Split query into words for better matching
+                    query_words = query.strip().split()
+                    if len(query_words) > 1:
+                        # For multi-word queries, try to match all words
+                        word_conditions = []
+                        for word in query_words:
+                            if len(word) > 2:  # Skip very short words
+                                word_conditions.append(MemoryEntry.content.ilike(f"%{word}%"))
+                        if word_conditions:
+                            conditions.append(and_(*word_conditions))
+                    else:
+                        # For single word queries, use simple matching
+                        conditions.append(MemoryEntry.content.ilike(f"%{query}%"))
                 
-                # Tag search
+                # Tag search - support exact match or any match
                 if tags:
                     for tag in tags:
                         conditions.append(MemoryEntry.tags.contains([tag]))
                 
+                # Date range filters
+                if created_after:
+                    conditions.append(MemoryEntry.created_at >= created_after)
+                if created_before:
+                    conditions.append(MemoryEntry.created_at <= created_before)
+                if updated_after:
+                    conditions.append(MemoryEntry.updated_at >= updated_after)
+                if updated_before:
+                    conditions.append(MemoryEntry.updated_at <= updated_before)
+                if accessed_after:
+                    conditions.append(MemoryEntry.accessed_at >= accessed_after)
+                if accessed_before:
+                    conditions.append(MemoryEntry.accessed_at <= accessed_before)
+                
+                # Metadata filters - support nested fields with dot notation
+                if metadata_filters:
+                    for key, value in metadata_filters.items():
+                        if '.' in key:
+                            # Handle nested fields with JSON path operators
+                            path_parts = key.split('.')
+                            json_path = '->'.join([f"'{part}'" for part in path_parts[:-1]])
+                            field = path_parts[-1]
+                            conditions.append(MemoryEntry.meta_data[json_path][field].astext == str(value))
+                        else:
+                            # Simple key-value match
+                            conditions.append(MemoryEntry.meta_data[key].astext == str(value))
+                
+                # Apply all conditions
                 if conditions:
                     query_stmt = query_stmt.where(and_(*conditions))
                 
-                # Order by importance and recency
-                query_stmt = query_stmt.order_by(
-                    desc(MemoryEntry.importance_score),
-                    desc(MemoryEntry.created_at)
-                ).limit(limit).offset(offset)
+                # Get total count if requested - use optimized count query
+                total_count = None
+                if include_total:
+                    # Use a simpler query for counting to improve performance
+                    count_stmt = select(func.count()).select_from(MemoryEntry)
+                    if conditions:
+                        count_stmt = count_stmt.where(and_(*conditions))
+                    total_count_result = await session.execute(count_stmt)
+                    total_count = total_count_result.scalar_one()
                 
+                # Apply sorting
+                if sort_by == "created_at":
+                    sort_field = MemoryEntry.created_at
+                elif sort_by == "updated_at":
+                    sort_field = MemoryEntry.updated_at
+                elif sort_by == "accessed_at":
+                    sort_field = MemoryEntry.accessed_at
+                elif sort_by == "importance_score":
+                    sort_field = MemoryEntry.importance_score
+                else:
+                    # Default sorting by importance and recency
+                    if sort_order.lower() == "asc":
+                        query_stmt = query_stmt.order_by(
+                            MemoryEntry.importance_score,
+                            MemoryEntry.created_at
+                        )
+                    else:
+                        query_stmt = query_stmt.order_by(
+                            desc(MemoryEntry.importance_score),
+                            desc(MemoryEntry.created_at)
+                        )
+                
+                # Apply explicit sorting if specified
+                if sort_by:
+                    if sort_order.lower() == "asc":
+                        query_stmt = query_stmt.order_by(sort_field)
+                    else:
+                        query_stmt = query_stmt.order_by(desc(sort_field))
+                
+                # Apply pagination
+                query_stmt = query_stmt.limit(limit).offset(offset)
+                
+                # Execute query
                 result = await session.execute(query_stmt)
                 memories = result.scalars().all()
                 
                 self.logger.info(f"Found {len(memories)} memories for search")
-                return list(memories)
+                
+                # Prepare result
+                if include_total:
+                    result = {
+                        "results": list(memories),
+                        "total": total_count,
+                        "limit": limit,
+                        "offset": offset
+                    }
+                else:
+                    result = list(memories)
+                
+                # Cache the result for future identical queries
+                if use_cache:
+                    self._add_to_query_cache(cache_key, result)
+                
+                return result
                 
         except Exception as e:
             self.logger.error(f"Error searching memories: {e}")
@@ -388,14 +543,13 @@ class MemoryService:
             self.logger.info("Falling back to keyword-based similarity search")
             keywords = content.lower().split()
             
-            # Build search conditions
-            search_kwargs = {"limit": limit * 2}
-            if agent_id:
-                search_kwargs["agent_id"] = agent_id
-            if memory_type:
-                search_kwargs["memory_type"] = memory_type
-                
-            memories = await self.search_memories(**search_kwargs)
+            # Call search_memories with explicit parameters
+            memories = await self.search_memories(
+                query=content,
+                limit=limit * 2,
+                agent_id=agent_id,
+                memory_type=memory_type
+            )
             
             # Score memories based on keyword overlap
             scored_memories = []
@@ -536,44 +690,72 @@ class MemoryService:
         """
         Rebuild the vector index for all memories.
         Useful for maintenance or after vector service updates.
+        Uses efficient batching for better performance.
         """
         try:
+            total_processed = 0
+            total_memories = 0
+            batch_size = self.batch_size
+            
             async with AsyncSessionLocal() as session:
-                # Get all memories
-                result = await session.execute(
-                    select(MemoryEntry).options(selectinload(MemoryEntry.collection))
-                )
-                memories = result.scalars().all()
+                # Count total memories for progress tracking
+                count_result = await session.execute(select(func.count(MemoryEntry.id)))
+                total_count = count_result.scalar_one()
                 
-                if not memories:
+                if total_count == 0:
                     return {"status": "success", "processed": 0, "message": "No memories to index"}
                 
-                # Prepare data for batch processing
-                memory_data = []
-                for memory in memories:
-                    metadata = {
-                        "memory_type": memory.memory_type,
-                        "importance_score": memory.importance_score,
-                        "tags": ",".join(memory.tags) if memory.tags else ""  # Convert list to comma-separated string
-                    }
-                    # Only add non-None values to metadata
-                    if memory.agent_id:
-                        metadata["agent_id"] = str(memory.agent_id)
-                    if memory.session_id:
-                        metadata["session_id"] = memory.session_id
+                # Process in batches to avoid memory issues with large datasets
+                offset = 0
+                
+                while offset < total_count:
+                    # Get batch of memories with optimized loading
+                    result = await session.execute(
+                        select(MemoryEntry)
+                        .options(selectinload(MemoryEntry.collection))
+                        .order_by(MemoryEntry.id)
+                        .limit(batch_size)
+                        .offset(offset)
+                    )
+                    memories_batch = result.scalars().all()
                     
-                    memory_data.append((str(memory.id), memory.content, metadata))
+                    if not memories_batch:
+                        break
+                        
+                    # Prepare data for batch processing
+                    memory_data = []
+                    for memory in memories_batch:
+                        metadata = {
+                            "memory_type": memory.memory_type,
+                            "importance_score": memory.importance_score,
+                            "tags": ",".join(memory.tags) if memory.tags else ""
+                        }
+                        # Only add non-None values to metadata
+                        if memory.agent_id:
+                            metadata["agent_id"] = str(memory.agent_id)
+                        if memory.session_id:
+                            metadata["session_id"] = memory.session_id
+                        
+                        memory_data.append((str(memory.id), memory.content, metadata))
+                    
+                    # Add embeddings in batch
+                    batch_processed = await vector_search_service.batch_add_embeddings(memory_data)
+                    
+                    total_processed += batch_processed
+                    total_memories += len(memories_batch)
+                    offset += batch_size
+                    
+                    # Log progress
+                    progress_pct = min(100, round((offset / total_count) * 100))
+                    self.logger.info(f"Vector indexing progress: {progress_pct}% ({offset}/{total_count})")
                 
-                # Add embeddings in batch
-                processed = await vector_search_service.batch_add_embeddings(memory_data)
-                
-                self.logger.info(f"Rebuilt vector index for {processed}/{len(memories)} memories")
+                self.logger.info(f"Rebuilt vector index for {total_processed}/{total_memories} memories")
                 
                 return {
                     "status": "success",
-                    "total_memories": len(memories),
-                    "processed": processed,
-                    "message": f"Successfully indexed {processed} out of {len(memories)} memories"
+                    "total_memories": total_memories,
+                    "processed": total_processed,
+                    "message": f"Successfully indexed {total_processed} out of {total_memories} memories"
                 }
                 
         except Exception as e:
@@ -582,6 +764,177 @@ class MemoryService:
                 "status": "error",
                 "error": str(e),
                 "message": "Failed to rebuild vector index"
+            }
+
+
+    def _generate_search_cache_key(self, *args, **kwargs) -> str:
+        """Generate a cache key for search queries."""
+        # Create a stable representation of the search parameters
+        key_parts = []
+        
+        # Add positional args
+        for arg in args:
+            if isinstance(arg, (list, dict, set)):
+                # Sort to ensure stable representation
+                key_parts.append(str(sorted(arg) if isinstance(arg, (list, set)) else sorted(arg.items())))
+            else:
+                key_parts.append(str(arg))
+        
+        # Add keyword args (sorted by key)
+        for key, value in sorted(kwargs.items()):
+            if isinstance(value, (list, dict, set)):
+                # Sort to ensure stable representation
+                key_parts.append(f"{key}:{str(sorted(value) if isinstance(value, (list, set)) else sorted(value.items()))}")
+            else:
+                key_parts.append(f"{key}:{value}")
+        
+        # Join and hash to create a compact key
+        import hashlib
+        return f"search_query:{hashlib.md5(':'.join(key_parts).encode()).hexdigest()}"
+    
+    def _get_from_query_cache(self, key: str) -> Optional[Any]:
+        """Get a value from the query cache."""
+        if key not in self._query_cache:
+            return None
+            
+        entry = self._query_cache[key]
+        if entry["expires_at"] < datetime.utcnow():
+            # Expired entry
+            del self._query_cache[key]
+            return None
+            
+        return entry["value"]
+    
+    def _add_to_query_cache(self, key: str, value: Any) -> None:
+        """Add a value to the query cache."""
+        # Limit cache size
+        if len(self._query_cache) >= 100:  # Max 100 cached queries
+            # Remove oldest entries
+            oldest_keys = sorted(
+                self._query_cache.keys(),
+                key=lambda k: self._query_cache[k]["created_at"]
+            )[:10]  # Remove 10 oldest
+            
+            for old_key in oldest_keys:
+                del self._query_cache[old_key]
+        
+        self._query_cache[key] = {
+            "value": value,
+            "expires_at": datetime.utcnow() + self._query_cache_ttl,
+            "created_at": datetime.utcnow()
+        }
+    
+    def _cleanup_query_cache_if_needed(self) -> None:
+        """Clean up expired entries in the query cache."""
+        now = datetime.utcnow()
+        if now - self._query_cache_last_cleanup < self._query_cache_cleanup_interval:
+            return
+            
+        # Time to clean up
+        expired_keys = [
+            key for key, entry in self._query_cache.items()
+            if entry["expires_at"] < now
+        ]
+        
+        for key in expired_keys:
+            del self._query_cache[key]
+            
+        self._query_cache_last_cleanup = now
+    
+    async def batch_create_memories(
+        self,
+        memories: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """
+        Create multiple memory entries in a single batch operation.
+        
+        Args:
+            memories: List of memory entry data dictionaries
+            
+        Returns:
+            Dictionary with results
+        """
+        try:
+            created_count = 0
+            error_count = 0
+            created_ids = []
+            
+            async with AsyncSessionLocal() as session:
+                # Process in smaller batches for better performance
+                for i in range(0, len(memories), self.batch_size):
+                    batch = memories[i:i+self.batch_size]
+                    memory_entries = []
+                    vector_data = []
+                    
+                    for memory_data in batch:
+                        try:
+                            memory_id = memory_data.get("id", uuid4())
+                            if isinstance(memory_id, str):
+                                memory_id = UUID(memory_id)
+                                
+                            memory_entry = MemoryEntry(
+                                id=memory_id,
+                                content=memory_data["content"],
+                                memory_type=memory_data.get("memory_type", "general"),
+                                meta_data=memory_data.get("metadata", {}),
+                                collection_id=memory_data.get("collection_id"),
+                                agent_id=memory_data.get("agent_id"),
+                                session_id=memory_data.get("session_id"),
+                                importance_score=memory_data.get("importance_score", 0.5),
+                                tags=memory_data.get("tags", []),
+                                created_at=datetime.utcnow(),
+                                updated_at=datetime.utcnow()
+                            )
+                            
+                            memory_entries.append(memory_entry)
+                            
+                            # Prepare vector data
+                            metadata = {
+                                "memory_type": memory_entry.memory_type,
+                                "importance_score": memory_entry.importance_score,
+                                "tags": ",".join(memory_entry.tags) if memory_entry.tags else ""
+                            }
+                            if memory_entry.agent_id:
+                                metadata["agent_id"] = str(memory_entry.agent_id)
+                            if memory_entry.session_id:
+                                metadata["session_id"] = memory_entry.session_id
+                                
+                            vector_data.append((str(memory_entry.id), memory_entry.content, metadata))
+                            created_ids.append(str(memory_entry.id))
+                            
+                        except Exception as e:
+                            self.logger.error(f"Error preparing memory entry: {e}")
+                            error_count += 1
+                    
+                    if memory_entries:
+                        # Bulk insert memory entries
+                        session.add_all(memory_entries)
+                        await session.commit()
+                        created_count += len(memory_entries)
+                        
+                        # Add to vector database in batch
+                        if vector_data:
+                            await vector_search_service.batch_add_embeddings(vector_data)
+                        
+                        # Cache entries
+                        for entry in memory_entries:
+                            await self._cache_memory_entry(entry)
+            
+            return {
+                "status": "success",
+                "created": created_count,
+                "errors": error_count,
+                "ids": created_ids
+            }
+            
+        except Exception as e:
+            self.logger.error(f"Error in batch memory creation: {e}")
+            return {
+                "status": "error",
+                "message": str(e),
+                "created": created_count,
+                "errors": error_count + (len(memories) - created_count),
+                "ids": created_ids
             }
 
 

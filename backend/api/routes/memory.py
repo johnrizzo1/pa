@@ -2,6 +2,7 @@
 Memory management API routes.
 """
 
+from datetime import datetime
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Depends, Query
@@ -21,6 +22,10 @@ class MemoryEntryCreate(BaseModel):
     session_id: Optional[str] = Field(default=None, description="Session ID")
     importance_score: float = Field(default=0.5, ge=0.0, le=1.0, description="Importance score")
     tags: Optional[List[str]] = Field(default=None, description="Tags")
+
+
+class BatchMemoryCreate(BaseModel):
+    memories: List[MemoryEntryCreate] = Field(..., description="List of memory entries to create")
 
 
 class MemoryEntryUpdate(BaseModel):
@@ -47,6 +52,18 @@ class MemorySearchRequest(BaseModel):
     limit: int = Field(default=50, ge=1, le=100, description="Maximum results")
     offset: int = Field(default=0, ge=0, description="Result offset")
     min_importance: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Minimum importance score")
+    
+    # Advanced search parameters
+    created_after: Optional[datetime] = Field(default=None, description="Filter for entries created after this datetime")
+    created_before: Optional[datetime] = Field(default=None, description="Filter for entries created before this datetime")
+    updated_after: Optional[datetime] = Field(default=None, description="Filter for entries updated after this datetime")
+    updated_before: Optional[datetime] = Field(default=None, description="Filter for entries updated before this datetime")
+    accessed_after: Optional[datetime] = Field(default=None, description="Filter for entries accessed after this datetime")
+    accessed_before: Optional[datetime] = Field(default=None, description="Filter for entries accessed before this datetime")
+    metadata_filters: Optional[Dict[str, Any]] = Field(default=None, description="Metadata key-value pairs to filter by")
+    sort_by: Optional[str] = Field(default=None, description="Field to sort by (created_at, updated_at, accessed_at, importance_score)")
+    sort_order: str = Field(default="desc", description="Sort direction, either 'asc' or 'desc'")
+    include_total: bool = Field(default=False, description="Whether to include total count in response")
 
 
 class SemanticSearchRequest(BaseModel):
@@ -192,9 +209,18 @@ async def delete_memory_entry(entry_id: UUID):
 
 @router.post("/search", response_model=dict)
 async def search_memories(search: MemorySearchRequest):
-    """Search for memory entries."""
+    """
+    Search for memory entries with advanced filtering options.
+    
+    Supports:
+    - Text search
+    - Filtering by metadata/tags
+    - Date/time range filtering
+    - Sorting options
+    - Pagination
+    """
     try:
-        memories = await memory_service.search_memories(
+        search_result = await memory_service.search_memories(
             query=search.query,
             memory_type=search.memory_type,
             agent_id=search.agent_id,
@@ -203,8 +229,27 @@ async def search_memories(search: MemorySearchRequest):
             tags=search.tags,
             limit=search.limit,
             offset=search.offset,
-            min_importance=search.min_importance
+            min_importance=search.min_importance,
+            # Advanced search parameters
+            created_after=search.created_after,
+            created_before=search.created_before,
+            updated_after=search.updated_after,
+            updated_before=search.updated_before,
+            accessed_after=search.accessed_after,
+            accessed_before=search.accessed_before,
+            metadata_filters=search.metadata_filters,
+            sort_by=search.sort_by,
+            sort_order=search.sort_order,
+            include_total=search.include_total
         )
+        
+        # Handle both list and dict return types
+        if isinstance(search_result, dict):
+            memories = search_result["results"]
+            total_count = search_result["total"]
+        else:
+            memories = search_result
+            total_count = len(memories)
         
         results = []
         for memory in memories:
@@ -222,13 +267,50 @@ async def search_memories(search: MemorySearchRequest):
                 "updated_at": memory.updated_at.isoformat()
             })
         
-        return {
+        response = {
             "query": search.query,
             "results": results,
-            "total": len(results),
+            "total": total_count,
             "limit": search.limit,
             "offset": search.offset
         }
+        
+        # Add advanced search parameters to response
+        if search.sort_by:
+            response["sort"] = {
+                "field": search.sort_by,
+                "order": search.sort_order
+            }
+            
+        if any([search.created_after, search.created_before,
+                search.updated_after, search.updated_before,
+                search.accessed_after, search.accessed_before]):
+            response["date_filters"] = {}
+            if search.created_after or search.created_before:
+                response["date_filters"]["created"] = {}
+                if search.created_after:
+                    response["date_filters"]["created"]["after"] = search.created_after.isoformat()
+                if search.created_before:
+                    response["date_filters"]["created"]["before"] = search.created_before.isoformat()
+            
+            if search.updated_after or search.updated_before:
+                response["date_filters"]["updated"] = {}
+                if search.updated_after:
+                    response["date_filters"]["updated"]["after"] = search.updated_after.isoformat()
+                if search.updated_before:
+                    response["date_filters"]["updated"]["before"] = search.updated_before.isoformat()
+                    
+            if search.accessed_after or search.accessed_before:
+                response["date_filters"]["accessed"] = {}
+                if search.accessed_after:
+                    response["date_filters"]["accessed"]["after"] = search.accessed_after.isoformat()
+                if search.accessed_before:
+                    response["date_filters"]["accessed"]["before"] = search.accessed_before.isoformat()
+        
+        if search.metadata_filters:
+            response["metadata_filters"] = search.metadata_filters
+            
+        return response
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to search memories: {str(e)}")
 
@@ -394,3 +476,21 @@ async def rebuild_vector_index():
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to rebuild vector index: {str(e)}")
 
+
+@router.post("/batch", response_model=dict)
+async def batch_create_memories(batch: BatchMemoryCreate):
+    """
+    Create multiple memory entries in a single batch operation.
+    This is more efficient than creating entries one by one for large datasets.
+    """
+    try:
+        # Convert Pydantic models to dictionaries
+        memories_data = []
+        for memory in batch.memories:
+            memory_dict = memory.dict(exclude_unset=True)
+            memories_data.append(memory_dict)
+        
+        result = await memory_service.batch_create_memories(memories_data)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to create batch memories: {str(e)}")

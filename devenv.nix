@@ -6,7 +6,7 @@
     nodePackages.npm
     newman
     # Tauri dependencies
-    webkitgtk_4_1
+    # webkitgtk_4_1
     gtk3
     cairo
     gdk-pixbuf
@@ -23,6 +23,8 @@
   languages.python.uv.enable = true;
   languages.javascript.enable = true;
   languages.typescript.enable = true;
+  languages.c.enable = true;
+  languages.cplusplus.enable = true;
 
   enterShell = ''
     git --version

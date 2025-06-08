@@ -1,0 +1,42 @@
+# Core dependencies
+fastapi>=0.104.0
+uvicorn>=0.23.2
+pydantic>=2.4.2
+pydantic-settings>=2.0.3
+sqlalchemy>=2.0.22
+asyncpg>=0.28.0
+structlog>=23.2.0
+
+# Security dependencies
+python-jose>=3.3.0  # JWT tokens
+passlib>=1.7.4  # Password hashing
+bcrypt>=4.0.1  # Password hashing
+cryptography>=41.0.4  # Encryption
+python-multipart>=0.0.6  # Form data parsing for OAuth2
+httpx>=0.24.1  # HTTP client for testing
+
+# Rate limiting and throttling
+redis>=5.0.1
+redis-om>=0.2.1
+
+# Input validation and sanitization
+email-validator>=2.0.0
+html-sanitizer>=2.2.0
+bleach>=6.1.0
+
+# Secrets management
+python-dotenv>=1.0.0
+vault-client>=0.2.1  # HashiCorp Vault client
+
+# Logging and monitoring
+prometheus-fastapi-instrumentator>=6.1.0
+opentelemetry-api>=1.20.0
+opentelemetry-sdk>=1.20.0
+opentelemetry-instrumentation-fastapi>=0.41b0
+
+# Testing security
+pytest>=7.4.2
+pytest-asyncio>=0.21.1
+pytest-cov>=4.1.0
+safety>=2.3.5  # Dependency vulnerability checking
+bandit>=1.7.5  # Security linting
